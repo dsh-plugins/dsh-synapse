@@ -390,6 +390,7 @@ test("loader 2.0 lifecycle registers, authenticates routes and disposes services
     ...defaultsFor(template.fields),
   };
   const routes = new Map(),
+    registrations = new Map(),
     cleanups = [];
   let registered, watched;
   const ctx = {
@@ -398,6 +399,19 @@ test("loader 2.0 lifecycle registers, authenticates routes and disposes services
       cleanups.push(fn());
     },
     logger: { warn() {} },
+    get(name) {
+      if (name !== "webServer") return;
+      return {
+        register(route) {
+          registrations.set(route.path, route);
+          routes.set(route.path, route.handler);
+          return () => {
+            registrations.delete(route.path);
+            routes.delete(route.path);
+          };
+        },
+      };
+    },
     dshLoader: {
       config: {
         async register(owner, t) {
@@ -433,6 +447,7 @@ test("loader 2.0 lifecycle registers, authenticates routes and disposes services
   assert.equal(registered.id, "dsh-synapse");
   assert(watched);
   assert(routes.has("/hooks/dsh-synapse/github"));
+  assert.equal(registrations.get("/hooks/dsh-synapse/github").auth, "anonymous");
   assert(!routes.has("/synapse"));
   assert(!routes.has("/synapse-panel.js"));
   const status = await new Promise((resolve) =>

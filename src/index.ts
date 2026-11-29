@@ -265,14 +265,26 @@ export async function apply(ctx: SynapseContext) {
     });
   });
   routes.push(ctx.dshLoader.web.register("/api/dsh-synapse/", manage));
+  const webServer = ctx.get("webServer");
+  if (!webServer) throw new Error("DSH Web 宿主不可用");
   routes.push(
-    ctx.dshLoader.web.post("/hooks/dsh-synapse/github", (req, res) => {
-      void enqueue(async () => {
-        if (!service) return json(res, { error: "服务尚未就绪" }, 503);
-        await service.reviews.webhook(req, res);
-      }).catch((e) => {
-        if (!res.headersSent) json(res, { error: e.message }, e.status || 400);
-      });
+    webServer.register({
+      kind: "exact",
+      path: "/hooks/dsh-synapse/github",
+      auth: "anonymous",
+      handler: (req, res) => {
+        if (req.method !== "POST") {
+          res.writeHead(405, { allow: "POST" });
+          res.end();
+          return;
+        }
+        void enqueue(async () => {
+          if (!service) return json(res, { error: "服务尚未就绪" }, 503);
+          await service.reviews.webhook(req, res);
+        }).catch((e) => {
+          if (!res.headersSent) json(res, { error: e.message }, e.status || 400);
+        });
+      },
     }),
   );
   await reconfigure(handle.get().value).catch(() => {});
