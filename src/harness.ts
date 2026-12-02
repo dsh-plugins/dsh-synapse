@@ -48,6 +48,66 @@ export const CHAT_MAIN_DENIED_TOOLS = [
 ] as const;
 export const CHAT_MAIN_DENIED_TOOL_SET = new Set<string>(CHAT_MAIN_DENIED_TOOLS);
 const CHAT_ADMIN_TOOL_SET = new Set<string>(["synapse_group_mute", "synapse_group_kick", "synapse_group_whole_ban"]);
+/** 允许在无活跃 Run 时触发或继续聊天会话轮次的宿主内部消息来源。 */
+const ALLOWED_IDLE_CHAT_SOURCES = new Set<string>([
+  "subagent-settled",
+  "agent-message",
+  "team-message",
+  "subagent-report",
+  "schedule",
+  "goal",
+  "tool-jobs",
+]);
+
+function sessionEvents(session: any): readonly any[] {
+  if (typeof session?.snapshotEvents === "function") {
+    return session.snapshotEvents();
+  }
+  return Array.isArray(session?.events) ? session.events : [];
+}
+
+function isForbiddenIdleSource(kind: unknown): boolean {
+  return typeof kind !== "string" || !kind || kind === "user" || kind === "dsh-synapse";
+}
+
+function isAllowedIdleChatStep(resident: Resident, agent: any, incomingMessages: unknown): boolean {
+  if (Array.isArray(incomingMessages) && incomingMessages.length > 0) {
+    if (incomingMessages.some((msg: any) => isForbiddenIdleSource(msg?.source?.kind))) {
+      return false;
+    }
+    if (incomingMessages.some((msg: any) => ALLOWED_IDLE_CHAT_SOURCES.has(msg?.source?.kind))) {
+      resident.idleTurnAllowed = true;
+      return true;
+    }
+    return resident.idleTurnAllowed;
+  }
+  if (resident.idleTurnAllowed) {
+    return true;
+  }
+  const events = sessionEvents(agent?.session);
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i]?.type !== "user/message") { continue; }
+    const kind = events[i]?.data?.source?.kind;
+    if (ALLOWED_IDLE_CHAT_SOURCES.has(kind)) {
+      resident.idleTurnAllowed = true;
+      return true;
+    }
+    if (isForbiddenIdleSource(kind)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function toolSpecKey(tool: AvailableTool): string {
+  return JSON.stringify([tool.description, tool.parameters]);
+}
+
+interface RegisteredToolEntry {
+  specKey: string;
+  current?: AvailableTool;
+  release: () => void;
+}
 
 interface RunHandle {
   id: number;
@@ -72,11 +132,15 @@ interface Resident {
   latestRoute?: ChatRoute;
   lastKnownOnEvent?: AgentEvent;
   attemptText: string;
-  toolReleases: (() => void)[];
+  registeredTools: Map<string, RegisteredToolEntry>;
+  pendingTools?: AvailableTool[];
   activeRuns: Set<RunHandle>;
   messageRuns: Map<string, RunHandle>;
   currentTurnRuns: Set<RunHandle>;
   inTurn: boolean;
+  inStep: boolean;
+  idleTurnAllowed: boolean;
+  scopeApplied: boolean;
   admittedRun?: RunHandle;
   latestRun?: RunHandle;
   turnSteps: number;
@@ -348,51 +412,10 @@ export class Harness {
           titles.rename(handle.agent.session, title);
         }
       }
-      const tools = scope.get("tools");
-      const registerTools = (list: AvailableTool[]) => {
-        const registered: (() => void)[] = [];
-        for (const tool of list) {
-          registered.push(
-            tools.register({
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-              output: {
-                schema: { type: "object", additionalProperties: true },
-                render: (_args, value) => tool.render ? tool.render(value) : [
-                  { type: "text", text: JSON.stringify(value).slice(0, 40000) },
-                ],
-              },
-              execute: async (args, exec) => {
-                const started = Date.now();
-                let failed = false;
-                const emit = (event: string, payload: Record<string, unknown>) =>
-                  (resident.admittedRun?.onEvent ?? resident.latestRun?.onEvent ?? onEvent)(event, payload);
-                emit("tool.started", {
-                  tool: `${tool.server}/${tool.rawName}`,
-                });
-                try {
-                  return await (tool.execute
-                    ? tool.execute(args, exec.signal, handle.agent)
-                    : this.mcp.call(tool, args, exec.signal));
-                } catch (e) {
-                  failed = true;
-                  throw e;
-                } finally {
-                  emit("tool.completed", {
-                    tool: `${tool.server}/${tool.rawName}`,
-                    duration: (Date.now() - started) / 1000,
-                    error: failed,
-                  });
-                }
-              },
-            }),
-          );
-        }
-        return registered;
-      };
       const applyRunScope = () => {
         resident.turnSteps = 0;
+        resident.scopeApplied = true;
+        resident.idleTurnAllowed = false;
         resident.latestSystem = system;
         resident.latestInstructions = renderedInstructions;
         resident.latestSelection = selection;
@@ -400,17 +423,14 @@ export class Harness {
         resident.lastKnownOnEvent = onEvent;
         resident.admittedRun = runHandle;
         handle.agent.model?.select(selection);
-        if (sessionKey) {
-          for (const release of resident.toolReleases.splice(0).reverse()) { release(); }
-          resident.toolReleases = registerTools(available);
-        }
+        this.syncResidentTools(resident, available);
       };
-      if (!sessionKey) {
-        applyRunScope();
-        releases.push(...registerTools(available));
-      } else if (!shouldSteer) {
+      if (!shouldSteer) {
         applyRunScope();
       } else {
+        if (!resident.scopeApplied) {
+          this.syncResidentTools(resident, available);
+        }
         // 并发 steer 在底层尚未正式接纳本条消息前，保留前序运行者的工具权限与路由不串台。
         runHandle.onAdmitted = applyRunScope;
       }
@@ -490,7 +510,7 @@ export class Harness {
       await abortable(handle.agent.whenIdle(), runSignal);
       await abortable(Promise.resolve(this.loader.services.get("sessions")?.flush?.(handle.agent.session)), runSignal);
       if (submission) {
-        seenInput ||= handle.agent.session.events.some(event => event.type === "user/message" && event.data?.id === message.id);
+        seenInput ||= sessionEvents(handle.agent.session).some(event => event.type === "user/message" && event.data?.id === message.id);
         confirm();
         if (!confirmation) { throw new Error("原生会话没有接纳输入，群聊背景已保留"); }
         await confirmation;
@@ -529,13 +549,13 @@ export class Harness {
           }
           if (resident.activeRuns.size === 0) {
             if (channel !== "chat") {
-              for (const release of resident.toolReleases.splice(0).reverse()) { release(); }
+              this.clearResidentTools(resident);
             }
             for (const resolveWaiter of resident.settledWaiters) { resolveWaiter(); }
             resident.settledWaiters.clear();
           }
           if (!sessionKey) {
-            for (const release of resident.toolReleases.splice(0).reverse()) { release(); }
+            this.clearResidentTools(resident);
             await handle.dispose();
           }
         }
@@ -709,11 +729,14 @@ export class Harness {
       latestSystem: "",
       latestInstructions: "",
       attemptText: "",
-      toolReleases: [],
+      registeredTools: new Map(),
       activeRuns: new Set(),
       messageRuns: new Map(),
       currentTurnRuns: new Set(),
       inTurn: false,
+      inStep: false,
+      idleTurnAllowed: false,
+      scopeApplied: false,
       turnSteps: 0,
       settledWaiters: new Set(),
     };
@@ -798,11 +821,20 @@ export class Harness {
         if (session.id !== agent.id) { return; }
         if (event.type === "turn/start") {
           resident.inTurn = true;
+          resident.inStep = false;
           resident.currentTurnRuns.clear();
+        } else if (event.type === "step/start") {
+          resident.inStep = true;
+        } else if (event.type === "step/end") {
+          resident.inStep = false;
+          this.reconcileDeferredTools(resident);
         } else if (event.type === "turn/end") {
           resident.inTurn = false;
+          resident.inStep = false;
+          resident.idleTurnAllowed = false;
           resident.turnSteps = 0;
           resident.currentTurnRuns.clear();
+          this.reconcileDeferredTools(resident);
         } else if (event.type === "user/message") {
           const run = event.data?.id ? resident.messageRuns.get(event.data.id) : undefined;
           if (run) {
@@ -825,15 +857,7 @@ export class Harness {
           return next();
         }
         if (resident.activeRuns.size === 0) {
-          const events = Array.isArray(agent.session?.events) ? agent.session.events : [];
-          let lastUserKind: unknown;
-          for (let i = events.length - 1; i >= 0; i--) {
-            if (events[i]?.type === "user/message") {
-              lastUserKind = events[i]?.data?.source?.kind;
-              break;
-            }
-          }
-          if (channel !== "chat" || (lastUserKind !== "subagent-settled" && lastUserKind !== "agent-message")) {
+          if (channel !== "chat" || !isAllowedIdleChatStep(resident, agent, event.messages)) {
             throw new Error("此通道会话只接受 Synapse 队列中的消息");
           }
         }
@@ -942,12 +966,102 @@ export class Harness {
     await this.bindings.reset(key);
   }
 
+  private syncResidentTools(resident: Resident, list: AvailableTool[]): void {
+    resident.pendingTools = list;
+    const tools = resident.scope?.get?.("tools");
+    if (!tools?.register) { return; }
+    const byName = new Map<string, AvailableTool>();
+    for (const tool of list) { byName.set(tool.name, tool); }
+
+    for (const [name, entry] of [...resident.registeredTools]) {
+      const nextTool = byName.get(name);
+      if (nextTool && toolSpecKey(nextTool) === entry.specKey) {
+        entry.current = nextTool;
+        continue;
+      }
+      if (!resident.inStep) {
+        entry.release();
+        resident.registeredTools.delete(name);
+        continue;
+      }
+      // 步内变更延后到 step/end 或 turn/end 再移除/重建，保证 ResolvedToolSet 引用不断裂。
+      entry.current = nextTool;
+    }
+
+    for (const tool of list) {
+      if (resident.registeredTools.has(tool.name)) { continue; }
+      const entry: RegisteredToolEntry = {
+        specKey: toolSpecKey(tool),
+        current: tool,
+        release: () => {},
+      };
+      entry.release = tools.register({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+        output: {
+          schema: { type: "object", additionalProperties: true },
+          render: (_args, value) => {
+            const active = entry.current ?? tool;
+            return active.render ? active.render(value) : [
+              { type: "text", text: JSON.stringify(value).slice(0, 40000) },
+            ];
+          },
+        },
+        execute: async (args, exec) => {
+          const active = entry.current;
+          if (!active) {
+            throw new Error(`工具 ${tool.name} 在当前会话状态下不可用`);
+          }
+          const started = Date.now();
+          let failed = false;
+          const emit = (event: string, payload: Record<string, unknown>) =>
+            (resident.admittedRun?.onEvent ?? resident.latestRun?.onEvent ?? resident.lastKnownOnEvent)?.(event, payload);
+          emit("tool.started", {
+            tool: `${active.server}/${active.rawName}`,
+          });
+          try {
+            return await (active.execute
+              ? active.execute(args, exec.signal, resident.handle.agent)
+              : this.mcp.call(active, args, exec.signal));
+          } catch (e) {
+            failed = true;
+            throw e;
+          } finally {
+            emit("tool.completed", {
+              tool: `${active.server}/${active.rawName}`,
+              duration: (Date.now() - started) / 1000,
+              error: failed,
+            });
+          }
+        },
+      });
+      resident.registeredTools.set(tool.name, entry);
+    }
+  }
+
+  private reconcileDeferredTools(resident: Resident): void {
+    if (!resident.inStep && resident.pendingTools) {
+      this.syncResidentTools(resident, resident.pendingTools);
+    }
+  }
+
+  private clearResidentTools(resident: Resident): void {
+    resident.pendingTools = undefined;
+    const entries = [...resident.registeredTools.values()];
+    resident.registeredTools.clear();
+    for (const entry of entries.reverse()) {
+      entry.current = undefined;
+      entry.release();
+    }
+  }
+
   private disposeResident(key: string, resident: Resident): Promise<void> {
     if (!resident.resetController.signal.aborted) {
       resident.resetController.abort(new Error("会话句柄已释放"));
     }
     return resident.closing ??= Promise.resolve().then(async () => {
-      for (const release of resident.toolReleases.splice(0).reverse()) { release(); }
+      this.clearResidentTools(resident);
       await resident.handle?.dispose?.();
     }).finally(() => {
       for (const resolve of resident.settledWaiters) { resolve(); }

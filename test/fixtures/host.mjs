@@ -172,14 +172,19 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
           while (queue.length > 0) {
             const { message, mode } = queue.shift();
             let turn;
+            let inStep = false;
             try {
               conversation.push(message);
-              const admission = await listeners.get("agent/pre-step")?.({ agent }, async () => ({
+              const visibleBeforeStep = tools.filter(tool => isToolVisible(tool));
+              const admittedTools = new Map(visibleBeforeStep.map(tool => [tool.name, tool]));
+              const admission = await listeners.get("agent/pre-step")?.({ agent, messages: [message] }, async () => ({
                 kind: archived.has(id) ? "reject" : "enter",
               }));
               if (admission?.kind === "reject") { continue; }
               turn = ++lastTurn;
               agent.session.append("turn/start", { turn });
+              agent.session.append("step/start", { turn, step: 1 });
+              inStep = true;
               for (const context of injected.slice(committedInjections)) { agent.session.append("user/message", context); }
               committedInjections = injected.length;
               agent.session.append("user/message", message);
@@ -193,6 +198,9 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
               const visibleTools = () => tools.filter(tool => isToolVisible(tool));
               const invokeTool = async (name, args = {}) => {
                 const tool = visibleTools().find(item => item.name === name);
+                if (admittedTools.has(name) && tool !== admittedTools.get(name)) {
+                  throw new Error(`Unknown tool "${name}"`);
+                }
                 if (!tool) { throw new Error(`工具 ${name} 不可用或已被限制`); }
                 for (const fn of guards) {
                   const reason = await fn({ agent, name, arguments: args });
@@ -244,6 +252,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
               failures.set(id, error);
               emit("agent/error", { error });
             } finally {
+              if (inStep) { agent.session.append("step/end", { turn, step: 1 }); }
               if (turn !== undefined) { agent.session.append("turn/end", { turn }); }
             }
           }
@@ -262,6 +271,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
         id,
         header,
         events,
+        snapshotEvents: () => [...events],
         append: (type, data) => {
           const event = { type, data };
           events.push(event);
@@ -326,32 +336,50 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     return handle;
   }
   const agents = { create, resume: create, get: id => liveAgents.get(id), ctx: globalContext };
-  async function startActivation(spec) {
-    spec.signal.throwIfAborted();
-    const parent = spec.request.parent;
+  async function spawnChild({ childId, parent, prompt, signal }) {
+    signal.throwIfAborted();
+    if (!parent?.id) {
+      throw new Error("Cannot read properties of undefined (reading 'id')");
+    }
     const handle = await create({
-      sessionId: spec.childId,
+      sessionId: childId,
       meta: { origin: "subagent", parentSession: parent.id, delegationDepth: 1 },
       setup: (_scope, agent) => agent.model.select(records.get(parent.id).selected.at(-1)),
     });
-    handle.agent.followup({ role: "user", content: spec.request.prompt });
+    handle.agent.followup({ role: "user", content: prompt });
     const result = handle.agent.whenIdle().then(() => ({
-      output: [{ type: "text", text: records.get(spec.childId).conversation.at(-1)?.content ?? "" }],
-      stopReason: failures.has(spec.childId) ? "error" : "completed",
+      output: [{ type: "text", text: records.get(childId).conversation.at(-1)?.content ?? "" }],
+      stopReason: failures.has(childId) ? "error" : "completed",
     }));
-    const activation = { childId: spec.childId, result, dispose: async () => {
+    const activation = { childId, result, dispose: async () => {
       await handle.dispose();
-      activeChildren.delete(spec.childId);
+      activeChildren.delete(childId);
     } };
-    activeChildren.set(spec.childId, activation);
+    activeChildren.set(childId, activation);
     return activation;
+  }
+  async function startActivation(spec) {
+    if ("request" in spec && spec.request !== undefined) {
+      throw new Error("startActivation 仅接受扁平 SubagentActivationSpec，不应嵌套 request");
+    }
+    return await spawnChild({
+      childId: spec.childId,
+      parent: spec.parent,
+      prompt: spec.prompt,
+      signal: spec.signal,
+    });
   }
   const subagents = {
     ctx: globalContext,
     getProvider: () => ({ prepareContinuable: async () => ({}) }),
     ...(legacySubagents ? {
       async startContinuable(spec) {
-        const activation = await startActivation(spec);
+        const activation = await spawnChild({
+          childId: spec.childId,
+          parent: spec.request.parent,
+          prompt: spec.request.prompt,
+          signal: spec.signal,
+        });
         void activation.result.then((result) => broadcast("subagent/end", { id: spec.childId, stopReason: result.stopReason, lastAssistantMessage: result.output }));
         return { childId: spec.childId };
       },

@@ -80,13 +80,28 @@ export function learningDelegations(loader: HostAPI, config: ConfigSource, memor
         }
       }) : undefined;
       try {
-        const spec = { provider: "spawn", label: kind === "memory" ? "记录重要记忆" : "总结可复用 Skill", childId,
-          request: { parent, prompt: [{ type: "text", text: `请按总结规则处理以下依据：\n${JSON.stringify({ evidence })}` }], maxDepth: 1 }, signal };
+        const label = kind === "memory" ? "记录重要记忆" : "总结可复用 Skill";
+        const prompt = [{ type: "text", text: `请按总结规则处理以下依据：\n${JSON.stringify({ evidence })}` }];
         // 两套 API 分别对应 loader 当前支持的宿主版本，均保留原生父子会话关系。
         if (subagents.startActivation) {
-          activation = await subagents.startActivation({ ...spec, delivery: "caller" });
+          activation = await subagents.startActivation({
+            provider: "spawn",
+            label,
+            childId,
+            parent,
+            prompt,
+            maxDepth: 1,
+            signal,
+            delivery: "caller",
+          });
         } else {
-          await subagents.startContinuable(spec);
+          await subagents.startContinuable({
+            provider: "spawn",
+            label,
+            childId,
+            request: { parent, prompt, maxDepth: 1 },
+            signal,
+          });
         }
         if (!configured || setupError) {
           throw setupError ?? new Error("总结子代理初始化失败");

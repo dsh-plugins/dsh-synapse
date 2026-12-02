@@ -247,12 +247,18 @@ test("总结失败、服务不可用与开关变更均返回工具错误，主�
   scenario = "启动失败";
   const subagents = host.loader.services.get("subagents");
   const start = subagents.startActivation;
+  const capturedSpecs = [];
   subagents.startActivation = async (spec) => {
+    capturedSpecs.push(spec);
+    assert.equal("request" in spec, false);
+    assert.equal(spec.parent?.id, host.created[0].agent.id);
+    assert.equal(spec.delivery, "caller");
     const activation = await start(spec);
     await activation.dispose();
     throw new Error("原生子代理启动失败");
   };
   assert.equal(await run(), "主会话继续回复");
+  assert.equal(capturedSpecs.length, 1);
   subagents.startActivation = start;
   scenario = "服务不可用";
   host.loader.services.get("subagents").getProvider = () => undefined;

@@ -433,3 +433,182 @@ test("群聊、私聊与 GitHub 审查统一走 steer 插话，且 GitHub 审查
     ],
   );
 });
+
+test("主会话空闲后接收 subagent-settled 与 agent-message 唤醒及多步续跑放行，直插 user 消息仍拦截", async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "synapse-idle-wakeup-"));
+  const c = defaultsFor(template.fields);
+  Object.assign(c.memory, { enabled: false, learnMemory: false, learnSkills: false });
+  const paths = { home, profile: path.join(home, "profiles", "p4"), data: path.join(home, "profiles", "p4", "data"), skills: path.join(home, "profiles", "p4", "skills") };
+  await mkdir(paths.data, { recursive: true });
+
+  const sent = [];
+  const host = hostFixture(async ({ message, invokeTool, session, emit, agent }) => {
+    const kind = message?.source?.kind;
+    if (kind === "subagent-settled" || kind === "agent-message") {
+      // 模拟 DSH 首步结束后追加 runtime-context/time-context/model-selection，并在下一步以 repeat-tool-reminder 或空 messages 续跑。
+      const listeners = host.created[0].listeners;
+      await listeners.get("agent/pre-step")?.({ agent, messages: [] }, async () => ({ kind: "enter" }));
+      session.append("user/message", {
+        role: "user",
+        content: [{ type: "text", text: "runtime" }],
+        source: { kind: "runtime-context" },
+      });
+      session.append("user/message", {
+        role: "user",
+        content: [{ type: "text", text: "time" }],
+        source: { kind: "time-context" },
+      });
+      session.append("user/message", {
+        role: "user",
+        content: [{ type: "text", text: "model" }],
+        source: { kind: "model-selection" },
+      });
+      await listeners.get("agent/pre-step")?.({
+        agent,
+        messages: [host.loader.llm.createUserMessage({ content: [{ type: "text", text: "repeat" }], source: { kind: "repeat-tool-reminder" } })],
+      }, async () => ({ kind: "enter" }));
+      await listeners.get("agent/pre-step")?.({ agent, messages: [] }, async () => ({ kind: "enter" }));
+      return await invokeTool("send_msg", { text: `收到${kind}唤醒`, reply_message_id: "current" }).then(res => JSON.stringify(res));
+    }
+    await invokeTool("send_msg", { text: "已派发后台子代理" });
+    assert.equal(typeof emit, "function");
+    return "";
+  });
+
+  const agent = new Agent({
+    loader: host.loader,
+    config: () => c,
+    paths,
+    memory: {},
+    skills: { retrieve: async () => [] },
+    mcp: { available: async () => [] },
+    sendMessage: async (request) => {
+      sent.push(request);
+      return { platform: "qq", targetType: request.targetType, targetId: request.targetId, messageId: sent.length + 500 };
+    },
+  });
+  t.after(async () => { await agent.close(); await rm(home, { recursive: true, force: true }); });
+
+  await agent.run("启动后台子代理", "chat", [], undefined, undefined, "", undefined, "chat:group:2002", { route: groupRoute });
+  const root = host.created[0].agent;
+
+  // 父会话完全空闲（activeRuns === 0）后，宿主直接投递 agent-message 与 subagent-settled 唤醒。
+  root.followup(host.loader.llm.createUserMessage({
+    content: [{ type: "text", text: "Agent worker-1 sent a message: 阶段进展" }],
+    source: { kind: "agent-message", form: "relay", senderSessionId: "child-1" },
+  }));
+  await root.whenIdle();
+
+  root.followup(host.loader.llm.createUserMessage({
+    content: [{ type: "text", text: "Background subagent worker-1 finished." }],
+    source: { kind: "subagent-settled", form: "notice", summary: "done", stopReason: "completed", senderSessionId: "child-1" },
+  }));
+  await root.whenIdle();
+
+  assert.equal(sent.length, 3);
+  assert.equal(sent[1].text, "收到agent-message唤醒");
+  assert.equal(sent[1].replyMessageId, "3003");
+  assert.equal(sent[2].text, "收到subagent-settled唤醒");
+
+  // 直接绕过 Synapse 投递普通 user 消息或无唤醒上下文的 repeat-tool-reminder 时，turn/end 后 pre-step 均须拦截。
+  const rootRecord = host.created[0];
+  assert.throws(
+    () => rootRecord.listeners.get("agent/pre-step")({
+      agent: root,
+      messages: [host.loader.llm.createUserMessage({ content: [{ type: "text", text: "绕过队列" }], source: { kind: "user" } })],
+    }, async () => ({ kind: "enter" })),
+    /只接受 Synapse 队列中的消息/,
+  );
+  assert.throws(
+    () => rootRecord.listeners.get("agent/pre-step")({
+      agent: root,
+      messages: [host.loader.llm.createUserMessage({ content: [{ type: "text", text: "无来源" }], source: { kind: "repeat-tool-reminder" } })],
+    }, async () => ({ kind: "enter" })),
+    /只接受 Synapse 队列中的消息/,
+  );
+  // 真实 DSH Session 仅暴露 snapshotEvents() 而无 .events 属性，清空轮次状态后仍可按 snapshotEvents() 回溯唤醒来源。
+  const originalSession = root.session;
+  const savedEvents = [...originalSession.events];
+  const snapshotOnlySession = {
+    id: originalSession.id,
+    header: originalSession.header,
+    snapshotEvents: () => savedEvents,
+  };
+  Object.defineProperty(root, "session", { value: snapshotOnlySession, configurable: true });
+  try {
+    rootRecord.listeners.get("session/event")({ id: root.id }, { type: "turn/end", data: { turn: 99 } });
+    const snapshotRes = await rootRecord.listeners.get("agent/pre-step")({ agent: root, messages: [] }, async () => ({ kind: "enter" }));
+    assert.equal(snapshotRes.kind, "enter");
+  } finally {
+    Object.defineProperty(root, "session", { value: originalSession, configurable: true });
+  }
+});
+
+test("并发插话写盘入站期间保留步骤内 send_msg 工具引用，不返回 unknown tool", async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "synapse-steer-tool-ref-"));
+  const c = defaultsFor(template.fields);
+  Object.assign(c.memory, { enabled: false, learnMemory: false, learnSkills: false });
+  c.modules.chat.groups = [2002];
+  c.modules.chat.admins = [9001];
+  const paths = { home, profile: path.join(home, "profiles", "p5"), data: path.join(home, "profiles", "p5", "data"), skills: path.join(home, "profiles", "p5", "skills") };
+  await mkdir(paths.data, { recursive: true });
+
+  let firstEntered;
+  const entered = new Promise(resolve => { firstEntered = resolve; });
+  let releaseFirst;
+  const firstHold = new Promise(resolve => { releaseFirst = resolve; });
+  const sent = [];
+
+  const host = hostFixture(async ({ message, invokeTool, visibleTools, session, agent }) => {
+    const text = Array.isArray(message.content) ? message.content.map(part => part.text).join("") : String(message.content);
+    if (text === "first-turn") {
+      firstEntered();
+      await firstHold;
+      // 模拟在当前 step 执行中，第二条并发 steer 消息完成 user/message 入站并触发 run.onAdmitted()。
+      const secondMsg = host.created[0].steered.at(-1);
+      assert(secondMsg, "第二条消息应已通过 steer 投递");
+      session.append("user/message", secondMsg);
+      // 此时同步/随后在同一 step 内调用 send_msg，不能因工具被注销重建而触发 Unknown tool。
+      const receipt = await invokeTool("send_msg", { text: "步内热插话后仍可发送" });
+      assert.equal(receipt.sent, true);
+      assert.equal(agent.status, "running");
+      // 若第二条来自非管理员而当前步骤来自管理员，步内管理员工具应在 guard 拦截，并在步结束后清理。
+      await assert.rejects(invokeTool("synapse_group_mute", { user_id: 1001, duration: 60 }), /管理员/);
+      assert.equal(visibleTools().some(item => item.name === "send_msg"), true);
+      return "";
+    }
+    assert.equal(visibleTools().some(item => item.name === "synapse_group_mute"), false);
+    await invokeTool("send_msg", { text: "第二条消息发送成功" });
+    return "";
+  });
+
+  const agent = new Agent({
+    loader: host.loader,
+    config: () => c,
+    paths,
+    memory: {},
+    skills: { retrieve: async () => [] },
+    mcp: { available: async () => [] },
+    sendMessage: async (request) => {
+      sent.push(request);
+      return { platform: "qq", targetType: request.targetType, targetId: request.targetId, messageId: sent.length + 900 };
+    },
+  });
+  t.after(async () => { await agent.close(); await rm(home, { recursive: true, force: true }); });
+
+  const adminTurn = agent.run("first-turn", "chat", [], undefined, undefined, "", undefined, "chat:group:2002", {
+    route: { ...adminGroupRoute, userId: "9001", messageId: "3100" },
+  });
+  await entered;
+  // 在第一步尚未结束前发起并发插话（steer，且切换为普通成员，移除 synapse_group_mute），然后让第一步把 secondMsg 入站后再调 send_msg。
+  const memberSteer = agent.run("second-turn", "chat", [], undefined, undefined, "", undefined, "chat:group:2002", {
+    route: { ...groupRoute, userId: "1001", messageId: "3101" },
+  });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  releaseFirst();
+  await Promise.all([adminTurn, memberSteer]);
+
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].text, "步内热插话后仍可发送");
+  assert.equal(sent[1].text, "第二条消息发送成功");
+});
