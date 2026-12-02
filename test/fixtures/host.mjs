@@ -73,6 +73,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     const header = headers.get(id) ?? { id, ...options.meta };
     headers.set(id, header);
     const listeners = new Map(),
+      listenerSets = new Map(),
       tools = [],
       sections = [],
       contexts = [],
@@ -136,9 +137,23 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
           },
         })[name],
       on(name, fn) {
-        listeners.set(name, fn);
+        let set = listenerSets.get(name);
+        if (!set) {
+          set = new Set();
+          listenerSets.set(name, set);
+          listeners.set(name, (...args) => {
+            let last;
+            for (const listener of [...set]) {
+              last = listener(...args);
+            }
+            return last;
+          });
+        }
+        set.add(fn);
         return () => {
-          if (listeners.get(name) === fn) {
+          set.delete(fn);
+          if (set.size === 0) {
+            listenerSets.delete(name);
             listeners.delete(name);
           }
         };

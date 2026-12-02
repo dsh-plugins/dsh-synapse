@@ -73,6 +73,7 @@ interface Resident {
   activeRuns: Set<RunHandle>;
   messageRuns: Map<string, RunHandle>;
   currentTurnRuns: Set<RunHandle>;
+  inTurn: boolean;
   admittedRun?: RunHandle;
   latestRun?: RunHandle;
   turnSteps: number;
@@ -709,6 +710,7 @@ export class Harness {
       activeRuns: new Set(),
       messageRuns: new Map(),
       currentTurnRuns: new Set(),
+      inTurn: false,
       turnSteps: 0,
       settledWaiters: new Set(),
     };
@@ -789,9 +791,12 @@ export class Harness {
       scope.on("session/event", (session, event) => {
         if (session.id !== agent.id) { return; }
         if (event.type === "turn/start") {
+          resident.inTurn = true;
           resident.currentTurnRuns.clear();
         } else if (event.type === "turn/end") {
+          resident.inTurn = false;
           resident.turnSteps = 0;
+          resident.currentTurnRuns.clear();
         } else if (event.type === "user/message") {
           const run = event.data?.id ? resident.messageRuns.get(event.data.id) : undefined;
           if (run) {
@@ -837,7 +842,7 @@ export class Harness {
         const error = event.error instanceof Error ? event.error : new Error(String(event.error));
         if (resident.currentTurnRuns.size > 0) {
           for (const run of resident.currentTurnRuns) { run.error ??= error; }
-        } else if (resident.activeRuns.size > 0) {
+        } else if (!resident.inTurn && resident.activeRuns.size > 0) {
           for (const run of resident.activeRuns) { run.error ??= error; }
         } else {
           resident.lastKnownOnEvent?.("agent.error", { message: error.message });
@@ -858,7 +863,7 @@ export class Harness {
             for (const run of resident.currentTurnRuns) {
               run.output = resident.attemptText;
             }
-          } else if (resident.latestRun) {
+          } else if (!resident.inTurn && resident.latestRun) {
             resident.latestRun.output = resident.attemptText;
           }
         }
