@@ -252,12 +252,33 @@ test("聊天主会话禁用本地读写执行并保留子代理完整权限，�
   t.after(async () => { await agent.close(); await rm(home, { recursive: true, force: true }); });
 
   await agent.run("请帮我读取 README", "chat", [], undefined, undefined, "", undefined, "chat:group:2002", { route: groupRoute });
+  await agent.close();
 
-  assert.deepEqual(mainToolChecks, [{ deniedHidden: true, hasSendMsg: true, hasSubagent: true }]);
-  assert.deepEqual(childToolChecks, [true]);
+  // 恢复已有聊天会话时，按宿主实际工具子集过滤 restrict 且同样保留隔离与唤醒发送能力。
+  const resumedAgent = new Agent({
+    loader: host.loader,
+    config: () => c,
+    paths,
+    memory: {},
+    skills: { retrieve: async () => [] },
+    mcp: { available: async () => [] },
+    sendMessage: async (request) => {
+      sentMessages.push(request);
+      return { platform: "qq", targetType: request.targetType, targetId: request.targetId, messageId: sentMessages.length + 100 };
+    },
+  });
+  t.after(async () => { await resumedAgent.close(); });
+  await resumedAgent.run("继续已有会话", "chat", [], undefined, undefined, "", undefined, "chat:group:2002", { route: groupRoute });
+
+  assert.equal(host.resumed.length, 1);
+  assert.deepEqual(mainToolChecks, [
+    { deniedHidden: true, hasSendMsg: true, hasSubagent: true },
+    { deniedHidden: true, hasSendMsg: true, hasSubagent: true },
+  ]);
+  assert.deepEqual(childToolChecks, [true, true]);
   assert.deepEqual(childInvoke, { tool: "read", args: { file_path: "README.md" }, ok: true });
   assert.equal(settleWakeupResult?.sent, true);
-  assert.equal(sentMessages.length, 2);
+  assert.equal(sentMessages.length, 4);
   assert.equal(sentMessages[0].text, "收到，已派发子代理处理");
   assert.deepEqual(sentMessages[0].atUsers, ["1001"]);
   assert.equal(sentMessages[1].text, "子代理结果汇报");

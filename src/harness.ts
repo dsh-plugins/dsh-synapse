@@ -37,11 +37,14 @@ export type AskApproval = (request: {
   signal?: AbortSignal;
 }) => Promise<ApprovalAnswer>;
 
-/** 聊天主会话禁止直接调用的本地读写、搜索与命令执行工具（必须交由子代理执行）。 */
+/** 聊天主会话禁止直接调用的本地读写、搜索、命令、终端与工作树工具（必须交由子代理执行）。 */
 export const CHAT_MAIN_DENIED_TOOLS = [
   "read", "read_image", "glob", "grep", "write", "edit", "apply_patch",
-  "notebook_edit", "bash", "bash_output", "kill_shell",
-  "exec", "shell", "terminal", "run_command", "execute_command", "code_execution",
+  "bash",
+  "job_list", "job_output", "job_kill",
+  "terminal_open", "terminal_send", "terminal_read", "terminal_signal", "terminal_close", "terminal_list",
+  "user_terminal_list", "user_terminal_read",
+  "enter_worktree", "exit_worktree",
 ] as const;
 export const CHAT_MAIN_DENIED_TOOL_SET = new Set<string>(CHAT_MAIN_DENIED_TOOLS);
 const CHAT_ADMIN_TOOL_SET = new Set<string>(["synapse_group_mute", "synapse_group_kick", "synapse_group_whole_ban"]);
@@ -763,10 +766,13 @@ export class Harness {
       )
         throw new Error("DSH 提示词或工具作用域服务不可用");
       if (channel === "chat") {
-        if (!tools.restrict || !tools.guard) {
+        if (!tools.restrict || !tools.guard || !tools.get) {
           throw new Error("DSH 工具权限限制服务不可用");
         }
-        tools.restrict({ deny: [...CHAT_MAIN_DENIED_TOOLS] });
+        const deny = CHAT_MAIN_DENIED_TOOLS.filter(name => tools.get(name, agent) !== undefined);
+        if (deny.length > 0) {
+          tools.restrict({ deny });
+        }
         tools.guard((exec: { agent?: unknown; name: string }) => {
           if (exec.agent !== agent) { return undefined; }
           if (CHAT_MAIN_DENIED_TOOL_SET.has(exec.name)) {

@@ -123,6 +123,12 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
               return found;
             },
             restrict: (filter) => {
+              const unknown = [...(filter.allow ?? []), ...(filter.deny ?? [])].filter(
+                name => !tools.some(tool => tool.name === name),
+              );
+              if (unknown.length > 0) {
+                throw new Error(`tools.restrict() names unknown global tools ${unknown.map(n => JSON.stringify(n)).join(", ")}`);
+              }
               restrictions.push(filter);
               return () => restrictions.splice(restrictions.indexOf(filter), 1);
             },
