@@ -60,6 +60,7 @@ export async function createService(
       skills,
       mcp,
       sendVoice: (route, audio, signal) => bot.sendVoice(route, audio, signal),
+      sendMessage: (request, route, signal) => bot.sendMessage(request, route, signal),
       checkGroupSend: (groupId, signal) => bot.canSendGroup(groupId, signal),
     });
   const state = new ChatState(path.join(paths.data, "chat-state.sqlite"));

@@ -167,6 +167,8 @@ export class Gateway {
         preparation.signal.throwIfAborted();
         input = submission.input; context.submission = submission.submission;
         context.route.userId = submission.actorId;
+        if (submission.messageId) { context.route.messageId = submission.messageId; }
+        else { delete context.route.messageId; }
         if (submission.source === "idle") {
           context.route.admin = false;
         } else {

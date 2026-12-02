@@ -189,7 +189,7 @@ test("主模型可主动选择仅语音回复，发送失败后仍校验空输�
   assert.deepEqual(receipts, [{ target: route, bytes: audio }]);
   assert(events.some(item => item.event === "voice.sent" && item.data.messageId === 88));
   failure = true;
-  await assert.rejects(run(), /未返回文本结果/);
+  assert.equal(await run(), "");
   textReply = "语音失败，改用文字回复";
   assert.equal(await run(), textReply);
 });

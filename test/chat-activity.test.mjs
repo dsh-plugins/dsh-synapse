@@ -481,7 +481,8 @@ test("QQ 回复将被引用作者与本条发言分开，当前输入和背景�
 
   const current = await f.activity.observe(event(3, "", "123", "1504287869", { name: "米鱼Rice", mentioned: true, message }));
   const currentRun = await f.activity.submission("123", current.seq);
-  assert.equal(currentRun.input, `米鱼Rice (1504287869): ${expected}`);
+  assert.equal(currentRun.input, `[消息ID:3] 米鱼Rice (1504287869): ${expected}`);
+  assert.equal(currentRun.messageId, "3");
   assert.equal(currentRun.submission.read().input, currentRun.input);
 });
 
@@ -518,7 +519,8 @@ test("引用查询失败仍与当前发言分行", async t => {
   t.after(() => new Promise(resolve => server.close(resolve))); f.c.connection.httpUrl = `http://127.0.0.1:${server.address().port}`;
   const trigger = await f.activity.observe(event(1, "", "123", "1", { mentioned: true, message: [{ type: "reply", data: { id: 17 } }, { type: "text", data: { text: "没戳" } }] }));
   const run = await f.activity.submission("123", trigger.seq);
-  assert.equal(run.input, "用户1 (1): [引用消息获取失败]\n没戳");
+  assert.equal(run.input, "[消息ID:1] 用户1 (1): [引用消息获取失败]\n没戳");
+  assert.equal(run.messageId, "1");
   assert.equal(f.state.message(trigger.seq).rawText, "没戳");
 });
 

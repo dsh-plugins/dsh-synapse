@@ -53,7 +53,7 @@ test("group/bridge speakers share one binding; private chats are separate", () =
 });
 
 test(
-  "resident native sessions queue FIFO, run other conversations concurrently, and skip cancelled waiting messages",
+  "resident native sessions steer concurrent messages, isolate conversations, and keep peers running on single abort",
   { timeout: 10000 },
   async () => {
     const gate = deferred(),
@@ -71,26 +71,30 @@ test(
     const agent = f.create();
     try {
       const history = [{ role: "user", content: "legacy-history" }];
-      const first = run(agent, "first", undefined, undefined, history);
+      const first = run(agent, "first", "chat:user:1", undefined, history);
       await entered.promise;
-      const second = run(agent, "second", undefined, undefined, history);
+      const second = run(agent, "second", "chat:user:1", undefined, history);
       const abort = new AbortController();
       const cancelled = assert.rejects(
-        run(agent, "cancelled", undefined, abort.signal),
+        run(agent, "cancelled", "chat:user:1", abort.signal),
         /abort/i,
       );
-      const fourth = run(agent, "fourth");
+      const fourth = run(agent, "fourth", "chat:user:1");
+      await new Promise(resolve => setTimeout(resolve, 20));
       abort.abort();
       await cancelled;
       assert.equal(await run(agent, "other", "chat:user:123"), "other answer");
-      assert.deepEqual(starts, ["first", "other"]);
+      assert(f.host.created[0].steered.length >= 2);
       gate.resolve();
       assert.deepEqual(await Promise.all([first, second, fourth]), [
         "first answer",
         "second answer",
         "fourth answer",
       ]);
-      assert.deepEqual(starts, ["first", "other", "second", "fourth"]);
+      assert(starts.includes("first"));
+      assert(starts.includes("other"));
+      assert(starts.includes("second"));
+      assert(starts.includes("fourth"));
       assert.equal(f.host.created.length, 2);
       assert.equal(f.host.created[0].injected.length, 1);
       assert.equal(f.host.disposed.length, 0);
@@ -103,7 +107,7 @@ test(
 );
 
 test(
-  "reset cancels the active/queued turns and creates a durable fresh binding without old history",
+  "reset cancels active and steered turns and creates a durable fresh binding without old history",
   { timeout: 10000 },
   async () => {
     const entered = deferred();
@@ -119,12 +123,12 @@ test(
     });
     const agent = f.create();
     try {
-      const active = assert.rejects(run(agent, "active"), /清空/);
+      const active = assert.rejects(run(agent, "active", "chat:user:123"), /清空/);
       await entered.promise;
-      const queued = assert.rejects(run(agent, "queued"), /清空/);
-      await agent.reset("chat:group:123");
-      await Promise.all([active, queued]);
-      await run(agent, "new", undefined, undefined, [
+      const steered = assert.rejects(run(agent, "steered", "chat:user:123"), /清空/);
+      await agent.reset("chat:user:123");
+      await Promise.all([active, steered]);
+      await run(agent, "new", "chat:user:123", undefined, [
         { role: "user", content: "stale" },
       ]);
       assert.equal(f.host.created.length, 2);
@@ -135,7 +139,7 @@ test(
     }
     const reloaded = f.create();
     try {
-      await run(reloaded, "after reload");
+      await run(reloaded, "after reload", "chat:user:123");
       assert.equal(f.host.resumed[0].agent.id, f.host.created[1].agent.id);
       assert(!JSON.stringify(f.host.resumed[0].conversation).includes("stale"));
     } finally {

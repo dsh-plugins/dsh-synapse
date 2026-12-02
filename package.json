@@ -1,6 +1,6 @@
 {
   "name": "@dsh-plugin/dsh-synapse",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Connect QQ, Discord, and GitHub reviews to DSH",
   "type": "module",
   "main": "lib/host/index.js",

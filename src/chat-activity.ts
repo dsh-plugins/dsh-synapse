@@ -284,7 +284,7 @@ export class ChatActivity {
     }
   }
 
-  async submission(groupId: string, seq: number, triggerId?: string, signal?: AbortSignal): Promise<{ input: string; actorId: string; submission: NativeSubmission; automatic: boolean; source: "idle" | "user" }> {
+  async submission(groupId: string, seq: number, triggerId?: string, signal?: AbortSignal): Promise<{ input: string; actorId: string; messageId?: string; submission: NativeSubmission; automatic: boolean; source: "idle" | "user" }> {
     signal?.throwIfAborted();
     let observation: Observation;
     const trigger = triggerId && this.state.triggerInfo(triggerId);
@@ -335,14 +335,15 @@ export class ChatActivity {
         const current = latest.find(message => message.seq === seq);
         if (!idle && (!current || this.ignored(current.userId, current.selfId))) { throw new Error("当前发言者已被 AI 忽略或消息已清除"); }
         return {
-          input: idle ? "[系统来源，非管理员] 好久没在群里说话了，说点什么吧" : `${current.name} (${current.userId}): ${current.text || "[非文本消息]"}`,
+          input: idle ? "[系统来源，非管理员] 好久没在群里说话了，说点什么吧" : `[消息ID:${current.messageId}] ${current.name} (${current.userId}): ${current.text || "[非文本消息]"}`,
           background: latest.some(message => message.seq !== seq) ? JSON.stringify(latest.filter(message => message.seq !== seq).map(message => ({ messageId: message.messageId, sender: message.userId, name: message.name, time: message.time, text: message.text }))) : "",
         };
       };
       if (seq) { this.observations.delete(seq); }
       return {
-        input: idle ? "[系统来源，非管理员] 好久没在群里说话了，说点什么吧" : `${current.name} (${current.userId}): ${current.text || "[非文本消息]"}`,
+        input: idle ? "[系统来源，非管理员] 好久没在群里说话了，说点什么吧" : `[消息ID:${current.messageId}] ${current.name} (${current.userId}): ${current.text || "[非文本消息]"}`,
         actorId: idle ? this.state.getGroup(groupId).selfId : current.userId,
+        ...(idle ? {} : { messageId: current.messageId }),
         automatic: Boolean(triggerId), source: idle ? "idle" : "user",
         submission: {
           batchId: batch.id, background: background.length ? JSON.stringify(background) : "", source: idle ? "system" : "user",

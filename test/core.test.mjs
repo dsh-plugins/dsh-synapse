@@ -178,11 +178,13 @@ test("agent injects SOUL, retrieved skill and memory; MCP executes only in chat"
   let calls = 0;
   const host = hostFixture(
     async ({ variables, tools, restrictions, options, conversation, sections }) => {
-      assert.deepEqual(restrictions, []);
-      assert.equal(options.agentOptions.model, "configured-model");
       if (options.meta.cwd.endsWith("chat")) {
+        assert(restrictions.some(rule => Array.isArray(rule.deny) && rule.deny.includes("read") && rule.deny.includes("bash")));
         assert(conversation.some(message => message.source?.kind === "runtime-context" && message.content[0].text.includes("shared soul")));
+      } else {
+        assert.deepEqual(restrictions, []);
       }
+      assert.equal(options.agentOptions.model, "configured-model");
       assert(sections.some(section => section.text === "宿主标准系统提示词"));
       assert(tools.some(tool => tool.name === "standard_read"));
       assert.match(variables.get("synapse_context")(), /durable/);
@@ -384,7 +386,7 @@ test("durable GitHub queue creates head-bound review, deduplicates publication a
 });
 
 test(
-  "GitHub repositories run concurrently while each repository stays FIFO",
+  "GitHub reviews run concurrently up to worker limit across and within repositories",
   { timeout: 10000 },
   async () => {
     const memory = new Memory(":memory:", inference, config);
@@ -401,20 +403,22 @@ test(
     const gate = new Promise((resolve) => {
       release = resolve;
     });
-    const other = new Promise((resolve) => {
+    const concurrent = new Promise((resolve) => {
       entered = resolve;
     });
     const starts = [];
     r.review = async (job) => {
       starts.push(job.id);
+      if (starts.length === 4) entered();
       if (job.id === "a1") await gate;
-      if (job.id === "b1") entered();
       return { output: job.id };
     };
     for (const [id, repo] of [
       ["a1", "Owner/A"],
       ["a2", "owner/a"],
       ["b1", "owner/b"],
+      ["c1", "owner/c"],
+      ["d1", "owner/d"],
     ])
       memory.db
         .prepare(
@@ -423,11 +427,11 @@ test(
         .run(id, JSON.stringify({ repository: { full_name: repo } }));
     try {
       const task = r.drain();
-      await other;
-      assert.deepEqual(starts, ["a1", "b1"]);
+      await concurrent;
+      assert.deepEqual(starts, ["a1", "a2", "b1", "c1"]);
       release();
       await task;
-      assert.deepEqual(starts, ["a1", "b1", "a2"]);
+      assert.deepEqual(starts, ["a1", "a2", "b1", "c1", "d1"]);
       assert(r.list().every((j) => j.state === "complete"));
     } finally {
       release();

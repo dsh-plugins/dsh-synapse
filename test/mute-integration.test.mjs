@@ -53,7 +53,7 @@ test("完整 Bot 接收禁言与解禁、取消群任务、共享缓存并在 WS
   const ws = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(ws, "listening");
   ws.on("connection", value => { socket = value; connections++; });
   c.connection.wsUrl = `ws://127.0.0.1:${ws.address().port}`;
-  const host = hostFixture(async ({ message, signal }) => {
+  const host = hostFixture(async ({ message, signal, invokeTool }) => {
     const input = JSON.stringify(message.content);
     executions.push(input);
     if (input.includes("等待中的回复")) {
@@ -62,9 +62,10 @@ test("完整 Bot 接收禁言与解禁、取消群任务、共享缓存并在 WS
         if (signal.aborted) { stop(); } else { signal.addEventListener("abort", stop, { once: true }); }
       });
     }
-    return input.includes("另一个群") ? "其他群回复" : "新消息回复";
+    await invokeTool("send_msg", { text: input.includes("另一个群") ? "其他群回复" : "新消息回复" });
+    return "";
   });
-  const agent = new Agent({ loader: host.loader, config: () => c, paths, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] }, checkGroupSend: (id, signal) => bot.canSendGroup(id, signal) });
+  const agent = new Agent({ loader: host.loader, config: () => c, paths, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] }, sendMessage: (request, route, signal) => bot.sendMessage(request, route, signal), checkGroupSend: (id, signal) => bot.canSendGroup(id, signal) });
   const state = new ChatState(path.join(paths.data, "chat-state.sqlite"));
   const activity = new ChatActivity({ state, config: () => c, images: new ChatImages(paths, state, () => c), cloud: new AsyncWordCloud(path.join(paths.data, "chat-state.sqlite")) });
   await activity.recover((...args) => agent.harness.hasInput(...args));

@@ -47,16 +47,17 @@ test("真实 Bot/OneBot 验证持久化背景、概率、空闲 IPC、忽略名�
   const ws = new WebSocketServer({ port: 0, host: "127.0.0.1" }); await once(ws, "listening");
   ws.on("connection", value => { socket = value; }); c.connection.wsUrl = `ws://127.0.0.1:${ws.address().port}`;
   let hold = false, entered = false;
-  const host = hostFixture(async ({ message, signal }) => {
+  const host = hostFixture(async ({ message, signal, invokeTool }) => {
     received.push(message);
     if (JSON.stringify(message.content).includes("模型自动失败")) { throw new Error("模拟模型失败"); }
     if (hold) {
       entered = true;
       await new Promise((resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason), { once: true }); });
     }
-    return "群聊集成回复";
+    await invokeTool("send_msg", { text: "群聊集成回复" });
+    return "";
   });
-  const agent = new Agent({ loader: host.loader, config: () => c, paths, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] } });
+  const agent = new Agent({ loader: host.loader, config: () => c, paths, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] }, sendMessage: (request, route, signal) => bot.sendMessage(request, route, signal) });
   const state = new ChatState(path.join(paths.data, "chat-state.sqlite"));
   const activity = new ChatActivity({ state, config: () => c, images: new ChatImages(paths, state, () => c, () => clock), cloud: new AsyncWordCloud(path.join(paths.data, "chat-state.sqlite")), now: () => clock, random: () => 0, busy: id => agent.busy(`chat:group:${id}`), onError: error => errors.push(error.message) });
   const contexts = [];

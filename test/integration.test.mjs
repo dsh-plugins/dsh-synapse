@@ -177,15 +177,18 @@ test("full upstream bot starts, connects OneBot and executes /help and native qu
       return "";
     }
     if (input.includes("merge queued sentences")) {
-      return "甲".repeat(190) + "。\n" + "乙".repeat(190) + "。";
+      await tools.find(tool => tool.name === "send_msg").execute({ text: "甲".repeat(190) + "。\n" + "乙".repeat(190) + "。", as_forward: true }, { signal });
+      return "";
     }
     if (input.includes("first group message")) {
       const version = await tools.find((tool) => tool.name === "synapse_minecraft_version").execute({}, { signal });
-      return `hello ${version.release}`;
+      await tools.find(tool => tool.name === "send_msg").execute({ text: `hello ${version.release}` }, { signal });
+      return "";
     }
-    return "hello";
+    await tools.find(tool => tool.name === "send_msg").execute({ text: "hello" }, { signal });
+    return "plain output not auto sent";
   });
-  const agent = new Agent({ loader: host.loader, config: () => c, paths: { home, profile, data, skills: path.join(profile, "skills") }, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] }, sendVoice: (route, audio, signal) => bot.sendVoice(route, audio, signal) });
+  const agent = new Agent({ loader: host.loader, config: () => c, paths: { home, profile, data, skills: path.join(profile, "skills") }, memory: {}, skills: { retrieve: async () => [] }, mcp: { available: async () => [] }, sendVoice: (route, audio, signal) => bot.sendVoice(route, audio, signal), sendMessage: (request, route, signal) => bot.sendMessage(request, route, signal) });
   const state = new ChatState(path.join(data, "chat-state.sqlite"));
   const activity = new ChatActivity({ state, config: () => c, images: new ChatImages({ home, profile, data }, state, () => c), cloud: new AsyncWordCloud(path.join(data, "chat-state.sqlite")) });
   await activity.recover((...args) => agent.harness.hasInput(...args));
@@ -268,8 +271,9 @@ test("full upstream bot starts, connects OneBot and executes /help and native qu
     }));
     await waitFor(() => requests.some(r => r.url === "/send_group_forward_msg" && JSON.stringify(r.body).includes("甲".repeat(190)) && JSON.stringify(r.body).includes("乙".repeat(190))));
     const merged = requests.find(r => r.url === "/send_group_forward_msg" && JSON.stringify(r.body).includes("甲".repeat(190)));
-    assert.equal(merged.body.messages.length, 2);
-    assert.deepEqual(merged.body.messages.map(node => node.data.content.find(segment => segment.type === "text").data.text), ["甲".repeat(190) + "。", "乙".repeat(190) + "。"]);
+    assert.equal(merged.body.messages.length, 1);
+    assert.equal(merged.body.messages[0].data.content.find(segment => segment.type === "text").data.text, "甲".repeat(190) + "。\n" + "乙".repeat(190) + "。");
+    assert.ok(!requests.some(r => JSON.stringify(r.body).includes("plain output not auto sent")));
     for (const [user, text] of [
       [1, "first group message"],
       [2, "second group message"],

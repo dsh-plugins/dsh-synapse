@@ -8,6 +8,7 @@ export interface ChatRoute {
   userId: string;
   groupId?: string;
   channelId?: string;
+  messageId?: string;
   name: string;
   admin: boolean;
 }
@@ -122,6 +123,24 @@ export interface VoiceReceipt {
 }
 /** 发送目标绑定当前聊天路由；音频为 BreezeBlue 返回的完整 MP3。 */
 export type VoiceSender = (route: ChatRoute, audio: Buffer, signal: AbortSignal) => Promise<VoiceReceipt>;
+/** 聊天文本消息发送请求，目标与格式校验由发送工具与 Bot 子进程共同完成。 */
+export interface MessageSendRequest {
+  text: string;
+  targetType: "group" | "user" | "discord";
+  targetId: string;
+  replyMessageId?: string;
+  atUsers?: string[];
+  asForward?: boolean;
+}
+/** 只有平台确认消息 ID 后，send_msg 工具才能报告发送成功。 */
+export interface MessageReceipt {
+  platform: "qq" | "discord";
+  targetType: "group" | "user" | "discord";
+  targetId: string;
+  messageId: string | number;
+}
+/** 文本消息发送函数，由 Bot 子进程投递到指定群聊、私聊或 Discord 频道并返回回执。 */
+export type MessageSender = (request: MessageSendRequest, route: ChatRoute, signal: AbortSignal) => Promise<MessageReceipt>;
 /** 进度卡片、审批与表情回应，写入机器人配置时并回聊天配置。 */
 export interface PresentationConfig {
   progressRateLimitSec: number;

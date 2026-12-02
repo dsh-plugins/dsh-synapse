@@ -79,12 +79,21 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
       variables = new Map(),
       injected = [],
       restrictions = [],
-      selected = [];
+      guards = [],
+      selected = [],
+      queue = [],
+      steered = [];
     let committedInjections = 0;
     let lastTurn = events.findLast(event => event.type === "turn/start")?.data.turn ?? 0;
     let runtimeContext = events.findLast(event => event.type === "user/message" && event.data.source?.kind === "runtime-context")?.data.content[0]?.text ?? "";
     let controller = new AbortController(),
-      task = Promise.resolve();
+      task = Promise.resolve(),
+      runningLoop = null;
+    const isToolVisible = (tool, targetRestrictions = restrictions) => targetRestrictions.every(filter => {
+      if (Array.isArray(filter.allow) && !filter.allow.includes(tool.name)) { return false; }
+      if (Array.isArray(filter.deny) && filter.deny.includes(tool.name)) { return false; }
+      return true;
+    });
     const emit = (name, data) => listeners.get(name)?.({ agent, ...data });
     const scope = {
       get: (name) =>
@@ -104,10 +113,21 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
             },
           },
           tools: {
-            get: (name) => tools.find(tool => tool.name === name),
+            get: (name, targetAgent) => {
+              const found = tools.find(tool => tool.name === name);
+              if (!found) { return undefined; }
+              if (targetAgent === undefined || targetAgent === agent) {
+                return isToolVisible(found) ? found : undefined;
+              }
+              return found;
+            },
             restrict: (filter) => {
               restrictions.push(filter);
               return () => restrictions.splice(restrictions.indexOf(filter), 1);
+            },
+            guard: (fn) => {
+              guards.push(fn);
+              return () => guards.splice(guards.indexOf(fn), 1);
             },
             register: (tool) => {
               tools.push(tool);
@@ -124,8 +144,99 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
         };
       },
     };
+    const drain = () => {
+      if (runningLoop) { return runningLoop; }
+      runningLoop = (async () => {
+        try {
+          while (queue.length > 0) {
+            const { message, mode } = queue.shift();
+            let turn;
+            try {
+              conversation.push(message);
+              const admission = await listeners.get("agent/pre-step")?.({ agent }, async () => ({
+                kind: archived.has(id) ? "reject" : "enter",
+              }));
+              if (admission?.kind === "reject") { continue; }
+              turn = ++lastTurn;
+              agent.session.append("turn/start", { turn });
+              for (const context of injected.slice(committedInjections)) { agent.session.append("user/message", context); }
+              committedInjections = injected.length;
+              agent.session.append("user/message", message);
+              const currentContext = contexts.map(entry => entry.text({ agent })).filter(Boolean).join("\n");
+              if (currentContext !== runtimeContext) {
+                const context = { role: "user", content: [{ type: "text", text: currentContext }], source: { kind: "runtime-context" } };
+                conversation.push(context);
+                agent.session.append("user/message", context);
+                runtimeContext = currentContext;
+              }
+              const visibleTools = () => tools.filter(tool => isToolVisible(tool));
+              const invokeTool = async (name, args = {}) => {
+                const tool = visibleTools().find(item => item.name === name);
+                if (!tool) { throw new Error(`工具 ${name} 不可用或已被限制`); }
+                for (const fn of guards) {
+                  const reason = await fn({ agent, name, arguments: args });
+                  if (reason) { throw new Error(reason); }
+                }
+                return await tool.execute(args, { signal: controller.signal, agent });
+              };
+              const output = await execute({
+                options,
+                message,
+                mode,
+                steered,
+                conversation,
+                injected,
+                selected,
+                tools,
+                visibleTools,
+                invokeTool,
+                sections,
+                variables,
+                restrictions,
+                guards,
+                agent,
+                signal: controller.signal,
+                session: agent.session,
+                turn,
+                emit,
+                approve: (req) =>
+                  listeners.get("approval/request")?.(
+                    { agent, ...req },
+                    async () => "unavailable",
+                  ),
+              });
+              emit("agent/assistant-stream", { frame: { type: "start" } });
+              emit("agent/assistant-stream", {
+                frame: {
+                  type: "chunk",
+                  chunk: { type: "text-delta", text: output },
+                },
+              });
+              emit("agent/assistant-stream", {
+                frame: {
+                  type: "end",
+                  outcome: { kind: "committed", eventType: "assistant/message" },
+                },
+              });
+              conversation.push({ role: "assistant", content: output });
+            } catch (error) {
+              failures.set(id, error);
+              emit("agent/error", { error });
+            } finally {
+              if (turn !== undefined) { agent.session.append("turn/end", { turn }); }
+            }
+          }
+        } finally {
+          runningLoop = null;
+        }
+      })();
+      task = runningLoop;
+      return runningLoop;
+    };
     const agent = {
       id,
+      get status() { return runningLoop ? "running" : "idle"; },
+      get running() { return Boolean(runningLoop); },
       session: {
         id,
         header,
@@ -144,68 +255,19 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
       },
       cancel: () => controller.abort(),
       followup: (message) => {
-        controller = new AbortController();
-        task = (async () => {
-          let turn;
-          try {
-            conversation.push(message);
-            const admission = await listeners.get("agent/pre-step")?.({ agent }, async () => ({
-              kind: archived.has(id) ? "reject" : "enter",
-            }));
-            if (admission?.kind === "reject") { return; }
-            turn = ++lastTurn;
-            agent.session.append("turn/start", { turn });
-            for (const context of injected.slice(committedInjections)) { agent.session.append("user/message", context); }
-            committedInjections = injected.length;
-            agent.session.append("user/message", message);
-            const currentContext = contexts.map(entry => entry.text({ agent })).filter(Boolean).join("\n");
-            if (currentContext !== runtimeContext) {
-              const context = { role: "user", content: [{ type: "text", text: currentContext }], source: { kind: "runtime-context" } };
-              conversation.push(context);
-              agent.session.append("user/message", context);
-              runtimeContext = currentContext;
-            }
-            const output = await execute({
-              options,
-              message,
-              conversation,
-              injected,
-              selected,
-              tools,
-              sections,
-              variables,
-              restrictions,
-              signal: controller.signal,
-              session: agent.session,
-              turn,
-              emit,
-              approve: (req) =>
-                listeners.get("approval/request")?.(
-                  { agent, ...req },
-                  async () => "unavailable",
-                ),
-            });
-            emit("agent/assistant-stream", { frame: { type: "start" } });
-            emit("agent/assistant-stream", {
-              frame: {
-                type: "chunk",
-                chunk: { type: "text-delta", text: output },
-              },
-            });
-            emit("agent/assistant-stream", {
-              frame: {
-                type: "end",
-                outcome: { kind: "committed", eventType: "assistant/message" },
-              },
-            });
-            conversation.push({ role: "assistant", content: output });
-          } catch (error) {
-            failures.set(id, error);
-            emit("agent/error", { error });
-          } finally {
-            if (turn !== undefined) { agent.session.append("turn/end", { turn }); }
-          }
-        })();
+        if (!runningLoop && controller.signal.aborted) {
+          controller = new AbortController();
+        }
+        queue.push({ message, mode: "followup" });
+        drain();
+      },
+      steer: (message) => {
+        steered.push(message);
+        if (!runningLoop && controller.signal.aborted) {
+          controller = new AbortController();
+        }
+        queue.push({ message, mode: "steer" });
+        drain();
       },
       whenIdle: () => task,
     };
@@ -226,6 +288,8 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
       handle,
       tools,
       restrictions,
+      guards,
+      steered,
       injected,
       conversation,
       selected,
@@ -299,6 +363,42 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
               if (id !== "standard") { throw new Error("预设不存在"); }
               scope.get("systemPrompt").section({ name: "deployment:persona-prefix", text: "宿主标准系统提示词" });
               scope.get("tools").register({ name: "standard_read", execute: async () => ({ content: "宿主标准工具结果" }) });
+              for (const toolName of ["read", "write", "edit", "glob", "grep", "bash"]) {
+                scope.get("tools").register({ name: toolName, execute: async (args) => ({ tool: toolName, args, ok: true }) });
+              }
+              scope.get("tools").register({
+                name: "subagent",
+                execute: async (args, exec) => {
+                  const parentAgent = exec?.agent;
+                  const parentPreset = parentAgent?.session?.events.filter(e => e.type === "permission/preset").at(-1)?.data?.preset ?? "auto";
+                  const childId = `subagent-${randomUUID()}`;
+                  const childHandle = await create({
+                    sessionId: childId,
+                    meta: { origin: "subagent", parentSession: parentAgent?.id, delegationDepth: 1 },
+                    setup: async (childScope, childAgent) => {
+                      await loader.services.get("agentPresets").mount(childScope, "standard");
+                      permissions.set(childAgent.session, parentPreset);
+                      if (parentAgent) {
+                        const parentRecord = records.get(parentAgent.id);
+                        if (parentRecord?.selected?.length) { childAgent.model.select(parentRecord.selected.at(-1)); }
+                      }
+                    },
+                  });
+                  childHandle.agent.followup({ role: "user", content: args?.prompt ?? "子代理任务", source: { kind: "subagent-task" } });
+                  await childHandle.agent.whenIdle();
+                  const childResult = records.get(childId).conversation.at(-1)?.content ?? "";
+                  await childHandle.dispose();
+                  if (parentAgent && args?.settle !== false) {
+                    const wakeup = loader.llm.createUserMessage({
+                      content: [{ type: "text", text: `子代理已完成：${childResult}` }],
+                      source: { kind: "subagent-settled", childId },
+                    });
+                    if (parentAgent.running) { parentAgent.steer(wakeup); }
+                    else { parentAgent.followup(wakeup); }
+                  }
+                  return { childId, output: childResult };
+                },
+              });
               return { id };
             },
             presetForSession: session => session.events.filter(event => event.type === "agent-preset/selected").at(-1)?.data.agentPreset ?? session.header.agentPreset ?? null,

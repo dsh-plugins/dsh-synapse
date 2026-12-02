@@ -36,10 +36,10 @@ Synapse 将当前 `<profile>/skills/` 接入 DSH 的文件系统技能提供方�
 
 ## 原生会话绑定与恢复
 
-- **会话划分**：每个 QQ 群及其桥接的 Discord 频道共享同一个原生会话（`chat:group:<groupId>`），消息内保留发言者身份；QQ 私聊按用户独立绑定（`chat:user:<userId>`）；GitHub 审查按仓库独立绑定（`review:github:<owner>/<repo>`）。
-- **串行队列**：同一会话内的任务按先进先出顺序串行执行，不同会话并发运行。取消排队中的任务不会中断正在执行的前序任务。
+- **会话划分**：每个 QQ 群及其桥接的 Discord 频道共享同一个原生会话（`chat:group:<groupId>`），消息内保留发言者身份与 `[消息ID:...]`；QQ 私聊按用户独立绑定（`chat:user:<userId>`）；GitHub 审查按仓库独立绑定（`review:github:<owner>/<repo>`）。
+- **调度方式（统一插话）**：QQ 群聊、Discord 桥接频道、QQ 私聊与 GitHub 审查均使用同一原生插话（`steer`）模型。活跃运行期间到达的新消息或新审查任务不再阻塞在外层队列，而是直接通过 `steer` 注入当前活跃会话（同时仅在最后活跃请求取消或重置时中止底层代理）。
 - **会话标题**：群聊与私聊使用群名或昵称及号码命名（如 `【群聊】铁砧工艺交流反馈☕（659356928）`、`【私聊】古镇天Gugle（2308465862）`），审查会话使用仓库与编号命名（如 `【PR 审查】Anvil-Dev/AnvilLib#114`）。
-- **标准预设与权限**：新建会话默认挂载宿主 `standard` 预设，继承标准系统提示词、工具、AGENTS.md 加载与上下文管理能力。新建会话在首轮执行前写入配置的权限预设（`read-only`、`workspace-write`、`danger-full-access` 或 `auto`），恢复已有会话时保留其原有历史与权限。
+- **标准预设与主会话工具隔离**：新建会话默认挂载宿主 `standard` 预设并写入配置的权限预设（`read-only`、`workspace-write`、`danger-full-access` 或 `auto`）。聊天主会话通过 `tools.restrict` 与 `tools.guard` 对当前主代理禁用本地文件读写、代码搜索与命令执行工具（`read`、`write`、`edit`、`glob`、`grep`、`bash` 等），要求通过原生子代理委派执行；由于规则仅约束主代理，派发的子代理仍完整继承 `standard` 预设与会话权限预设。聊天会话工具与提示词在驻留期间保持挂载，供 `subagent-settled` / `agent-message` 唤醒主会话后继续使用。
 - **聊天绑定与恢复**：群聊与私聊的会话 ID 保存在 `<profile>/data/dsh-synapse/sessions/`。插件卸载会等待原生句柄释放，Bot 重启在启动新进程前先结束旧请求并释放聊天句柄。旧聊天会话保留原工作区归属，有效工作目录由支持切换的宿主更新。
 - **写入权接管**：通过 loader 的方法补丁记录宿主 `agents.create/resume` 返回的生命周期句柄。聊天和审查遇到写入冲突时，优先释放已记录的原生句柄并恢复原 ID；最多等待 3 秒仍不能恢复时，调用宿主 `sessionController.fork`，继承最近已完成轮次的历史与权限。分叉会话恢复、工作区登记及新绑定保存成功后，再归档原会话。切换前失败或取消时保留原绑定和原会话；归档失败会明确提示已切换，新句柄仍由插件管理。未提供分叉与归档服务的宿主保留原绑定并提示占用。插件不删除锁文件或绕过原生持久化。
 - **新会话**：显式重置、归档或宿主确认历史无法恢复时可开启新会话。自动替换在新会话创建成功后更新绑定。运行中归档会停止当前轮次，下一条消息进入新会话。审查通道也会在需要迁移工作区、预设时自动替换会话。
@@ -71,7 +71,15 @@ Synapse 将当前 `<profile>/skills/` 接入 DSH 的文件系统技能提供方�
   - `synapse_onebot_api` 接收相对 `path` 与 JSON `params`，由宿主拼接 OneBot HTTP 地址与 Token 并以 POST 发送（15 秒超时，响应上限 2 MB）。工具说明中注入可信发言者身份与管理员状态，原始 JSON 回执通过自定义 `render` 完整返回给模型。
   - 当发言者具备管理员权限时，群聊额外挂载 `synapse_group_mute`、`synapse_group_kick` 与 `synapse_group_whole_ban`，执行前再次核对实时管理员配置。
 
-## 语音合成与发送
+## 主动消息发送（`send_msg`）与语音发送
+
+聊天会话默认不再把模型的流式文本增量、进度卡片或最终文本输出自动直发到 QQ 或 Discord；正常结束时允许主模型不输出普通回复文本（未捕获异常失败与交付失败通知除外）。
+
+聊天会话默认挂载原生工具 `send_msg`，并在系统提示词中引导模型在收到复杂/耗时任务、开始执行或派发子代理、关键阶段进展、以及任务得出最终结论等节点主动调用 `send_msg` 回复用户：
+
+- **目标选择**：支持 `target_type`（`current`、`group`、`user`、`discord`）与 `target_id` 跨目标发送。
+- **引用与提及**：支持 `reply_message_id`（`"current"` 引用当前触发消息，或精确消息 ID）与 `at_users`（QQ 号、Discord ID、`"sender"` 或管理员专用的 `"all"`）。
+- **合并转发与禁言守卫**：支持群聊设置 `as_forward=true` 发送 QQ 单条合并转发；所有 QQ 群消息在 Bot 子进程均校验 `synapseMute.canSend` 禁言状态并进入独立队列发送，获得平台消息 ID 后触发 `message.sent` 事件。
 
 聊天会话在启用 `speech.enabled` 后挂载 `synapse_send_voice`，并注入按需主动使用语音的提示。工具只接受朗读文本与本次风格，发送路由来自网关提供的当前会话；审查和总结子代理不挂载该工具。
 
@@ -90,5 +98,5 @@ QQ 图片和视频使用 `image`、`video` 消息段，其他文件使用 OneBot
 ## QQ 发送队列与 GitHub 审查队列
 
 - **QQ 发送调度（`QQSendQueue`）**：群聊、私聊与通用操作按各自队列管理，由全局调度器按至少 2 秒间隔轮流发送。某会话等待 OneBot 回执期间，其他会话可继续发送。同一会话待发送的兼容消息会先合并，合并后若超过字符阈值（默认 300）、行数阈值（默认 5）或单条最大长度（默认 1200），自动打包为合并转发聊天记录。含不同引用、桥接来源、Webhook 通知、语音或需单独撤回的私聊回执则保持独立发送。
-- **GitHub Webhook 队列（`Reviews`）**：逐仓库选择 PR 审查、Issue 分诊和卡片。模型任务要求 `X-Hub-Signature-256` 验签和 GitHub Token，SQLite `deliveries` 表按 `X-GitHub-Delivery` 去重。无密钥卡片使用独立去重键，投递上限为每分钟 30 条，接收新卡片时清理超过 1 天的去重记录。最多 4 个仓库并发执行，同一仓库内按 FIFO 顺序处理。PR 审查会核对 `head.sha` 并用隐藏标记避免重复评论。
+- **GitHub Webhook 队列（`Reviews`）**：逐仓库选择 PR 审查、Issue 分诊和卡片。模型任务要求 `X-Hub-Signature-256` 验签和 GitHub Token，SQLite `deliveries` 表按 `X-GitHub-Delivery` 去重。无密钥卡片使用独立去重键，投递上限为每分钟 30 条，接收新卡片时清理超过 1 天的去重记录。最多 4 个审查任务并发执行（同仓库并发任务直接 `steer` 插话进入对应仓库审查会话）。PR 审查会核对 `head.sha` 并用隐藏标记避免重复评论，并保持将模型最终输出作为评论正文发布。
 - **Issue 标签**：原生分诊工具分页读取仓库标签，按当前仓库和 Issue 编号追加已读取的标签。写入由 GitHub 的 `Issues` 权限控制，已有标签保留。标签写入和评论发布使用各自的触发条件。

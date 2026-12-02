@@ -24,10 +24,14 @@ async function fixture(t, execute = async () => "done") {
 
 test("聊天与审查挂载标准预设，继承系统提示词及可执行工具，通道文件作为用户规则注入", async t => {
   const observed = [];
-  const f = await fixture(t, async ({ sections, tools, variables, conversation, restrictions }) => {
+  const f = await fixture(t, async ({ options, sections, tools, variables, conversation, restrictions }) => {
     assert(sections.some(section => section.name === "deployment:persona-prefix" && section.text === "宿主标准系统提示词"));
     assert(sections.some(section => section.name === "dsh-synapse:context"));
-    assert.deepEqual(restrictions, []);
+    if (options.meta.cwd.endsWith("chat")) {
+      assert(restrictions.some(rule => Array.isArray(rule.deny) && rule.deny.includes("read") && rule.deny.includes("bash")));
+    } else {
+      assert.deepEqual(restrictions, []);
+    }
     assert.deepEqual(await tools.find(tool => tool.name === "standard_read").execute(), { content: "宿主标准工具结果" });
     const rules = conversation.findLast(message => message.source?.kind === "runtime-context");
     assert.equal(rules.role, "user");

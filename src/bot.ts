@@ -1,4 +1,4 @@
-import type { ConfigSource, PluginPaths, ErrorSink, VoiceSender, VoiceReceipt } from "./types.js";
+import type { ConfigSource, PluginPaths, ErrorSink, VoiceSender, VoiceReceipt, MessageSender, MessageReceipt } from "./types.js";
 import { fork } from "node:child_process";
 import { mkdir, cp, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -22,6 +22,7 @@ export class Bot {
   private restarting?: Promise<void>;
   private closing?: Promise<void>;
   private voices = new Map<string, { resolve(receipt: VoiceReceipt): void; reject(error: Error): void }>();
+  private messages = new Map<string, { resolve(receipt: MessageReceipt): void; reject(error: Error): void }>();
   private groupChecks = new Map<string, { resolve(allowed: boolean): void; reject(error: Error): void }>();
 
   constructor(
@@ -120,7 +121,7 @@ export class Bot {
       this.stderr = (this.stderr + chunk.toString()).slice(-6000);
     });
     const worker = this.child;
-    this.child.on("message", (msg: { type?: string; id?: string; error?: string; runId?: string; failed?: boolean; groupId?: string; eventId?: string; receipt?: VoiceReceipt; allowed?: boolean; throughGeneration?: number }) => {
+    this.child.on("message", (msg: { type?: string; id?: string; error?: string; runId?: string; failed?: boolean; groupId?: string; eventId?: string; receipt?: VoiceReceipt | MessageReceipt; allowed?: boolean; throughGeneration?: number }) => {
       if (this.child !== worker) { return; }
       if (msg?.type === "group-send-result") {
         const pending = this.groupChecks.get(msg.id);
@@ -131,7 +132,14 @@ export class Bot {
         const pending = this.voices.get(msg.id);
         if (pending) {
           if (msg.error || !msg.receipt) { pending.reject(new Error(msg.error || "语音发送没有返回回执")); }
-          else { pending.resolve(msg.receipt); }
+          else { pending.resolve(msg.receipt as VoiceReceipt); }
+        }
+      }
+      if (msg?.type === "message-result") {
+        const pending = this.messages.get(msg.id);
+        if (pending) {
+          if (msg.error || !msg.receipt) { pending.reject(new Error(msg.error || "消息发送没有返回回执")); }
+          else { pending.resolve(msg.receipt as MessageReceipt); }
         }
       }
       if (msg?.type === "ready") { this.state = "running"; this.updateActivity(); }
@@ -157,6 +165,7 @@ export class Bot {
       for (const pending of this.activations.values()) { clearTimeout(pending.timer); pending.reject(new Error("Bot 进程已退出")); }
       this.activations.clear();
       for (const pending of this.voices.values()) { pending.reject(new Error("Bot 进程已退出，语音发送未确认")); }
+      for (const pending of this.messages.values()) { pending.reject(new Error("Bot 进程已退出，消息发送未确认")); }
       for (const pending of this.groupChecks.values()) { pending.reject(new Error("Bot 进程已退出，禁言检查未确认")); }
       if (!this.stopping) { void this.gateway.botDisconnected().catch(this.onError); }
     });
@@ -223,6 +232,32 @@ export class Bot {
       this.voices.delete(id);
     }
   };
+  /** 主动消息发送与取消使用同一 Bot 进程，等待平台回执后才通知模型发送成功。 */
+  sendMessage: MessageSender = async (request, route, signal) => {
+    signal.throwIfAborted();
+    const child = this.child;
+    if (!child?.connected || this.state !== "running") { throw new Error("Bot 尚未就绪，无法发送消息"); }
+    const id = randomUUID();
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(60000)]);
+    let abort: () => void;
+    try {
+      return await new Promise<MessageReceipt>((resolve, reject) => {
+        abort = () => {
+          if (child.connected) { child.send({ type: "message-cancel", id }, error => { if (error) { this.onError(new Error("取消消息发送的 IPC 通知失败")); } }); }
+          reject(requestSignal.reason);
+        };
+        this.messages.set(id, { resolve, reject });
+        requestSignal.addEventListener("abort", abort, { once: true });
+        if (requestSignal.aborted) { abort(); return; }
+        child.send({ type: "message-send", id, request, route }, error => {
+          if (error) { reject(new Error("Bot 消息发送 IPC 请求失败")); }
+        });
+      });
+    } finally {
+      requestSignal.removeEventListener("abort", abort);
+      this.messages.delete(id);
+    }
+  };
   /** 原生 OneBot 工具与普通发送共享子进程中的禁言缓存。 */
   async canSendGroup(groupId: string, signal: AbortSignal): Promise<boolean> {
     signal.throwIfAborted();
@@ -240,6 +275,7 @@ export class Bot {
   async stop() {
     this.stopping = true;
     for (const pending of this.voices.values()) { pending.reject(new Error("Bot 已停止，语音发送未确认")); }
+    for (const pending of this.messages.values()) { pending.reject(new Error("Bot 已停止，消息发送未确认")); }
     for (const pending of this.groupChecks.values()) { pending.reject(new Error("Bot 已停止，禁言检查未确认")); }
     const child = this.child;
     this.child = null;

@@ -36,9 +36,20 @@ export function chatRunContext(key: string, value: unknown): RunContext {
   if (raw.channelId !== undefined && (raw.type !== "discord" || typeof raw.channelId !== "string" || !/^\d+$/.test(raw.channelId))) {
     throw Object.assign(new Error("Discord 频道标识无效"), { status: 400 });
   }
+  if (raw.messageId !== undefined && (typeof raw.messageId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(raw.messageId))) {
+    throw Object.assign(new Error("消息标识无效"), { status: 400 });
+  }
   return {
     title: `【${prefix}】${name}（${id}）`,
-    route: { type: raw.type, userId: raw.userId, groupId: raw.groupId, ...(raw.channelId ? { channelId: raw.channelId } : {}), name, admin: raw.admin === true },
+    route: {
+      type: raw.type,
+      userId: raw.userId,
+      groupId: raw.groupId,
+      ...(raw.channelId ? { channelId: raw.channelId } : {}),
+      ...(raw.messageId ? { messageId: raw.messageId } : {}),
+      name,
+      admin: raw.admin === true,
+    },
   };
 }
 

@@ -7,6 +7,7 @@ import { activityAdapter } from "./activity-adapter.mjs";
 import { speechAdapter } from "./speech-adapter.mjs";
 import { muteAdapter } from "./mute-adapter.mjs";
 import { deliverablesAdapter } from "./deliverables-adapter.mjs";
+import { messagingAdapter } from "./messaging-adapter.mjs";
 const require = createRequire(import.meta.url);
 const tsdownCli = path.join(
   path.dirname(require.resolve("tsdown/package.json")),
@@ -20,6 +21,10 @@ for (const file of [
   "lib/host/panel.js",
   "lib/host/panel.js.map",
   "lib/host/panel.d.ts",
+  "lib/host/session-queue.js",
+  "lib/host/session-queue.js.map",
+  "lib/host/session-queue.d.ts",
+  "lib/host/session-queue.d.ts.map",
 ])
   await rm(file, { force: true });
 execFileSync(process.execPath, [require.resolve("typescript/bin/tsc")], {
@@ -378,6 +383,7 @@ await build({
           contents = speechAdapter(contents, file, vendor);
           contents = muteAdapter(contents, file, vendor);
           contents = deliverablesAdapter(contents, file, vendor);
+          contents = messagingAdapter(contents, file, vendor);
           contents = contents.replaceAll("[Hermes]", "[Synapse]")
             .replaceAll("[DiscordBridge] Hermes ", "[DiscordBridge] Synapse ")
             .replaceAll("调用 Hermes 失败", "提交 DSH 任务失败")

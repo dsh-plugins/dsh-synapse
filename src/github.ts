@@ -178,17 +178,14 @@ export class Reviews {
         .all() as Delivery[];
       for (const job of pending) {
         if (this.workers.size >= 4) break;
-        const repo = String(
-          JSON.parse(job.payload).repository?.full_name,
-        ).toLowerCase();
-        if (this.workers.has(repo)) continue;
+        if (this.workers.has(job.id)) continue;
         this.db
           .prepare(
             "UPDATE deliveries SET state='running',attempts=attempts+1,updated=CURRENT_TIMESTAMP WHERE id=?",
           )
           .run(job.id);
-        const task = this.process(job).finally(() => this.workers.delete(repo));
-        this.workers.set(repo, task);
+        const task = this.process(job).finally(() => this.workers.delete(job.id));
+        this.workers.set(job.id, task);
       }
       if (!this.workers.size) return;
       await Promise.race(this.workers.values());
