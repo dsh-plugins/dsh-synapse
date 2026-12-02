@@ -1,0 +1,10 @@
+{
+  "name": "@dsh-plugin/dsh-synapse",
+  "latest": "0.1.1",
+  "publishedAt": "2026-12-02T08:58:07.189Z",
+  "dist": {
+    "tarball": "https://registry.npmjs.org/@dsh-plugin/dsh-synapse/-/dsh-synapse-0.1.1.tgz",
+    "integrity": "sha512-Mk2DOrgLOX1KowRu8wqWYDYeMwGRWfAjN9wMIaIpdxnelyA7wXWOmPc1XQ8f8QXCNBeHVFtaraHxruG4IGapVA==",
+    "unpackedSize": 6516212
+  }
+}
