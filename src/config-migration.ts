@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { validateValues } from "@dsh-plugin/dsh-loader/config";
+import { validateValues } from "@dsh-plugin/dsh-config-api";
+import { ConfigStore } from "@dsh-plugin/dsh-config-api/host";
 import { template, validateConfig } from "./config.js";
 import {
   GROUP_FEATURES,
@@ -181,10 +182,12 @@ async function mergeLiveFeatures(profile: string, c: SynapseConfig): Promise<Syn
   return finish({ ...c, modules: modulesFromFiles(c.modules, live) });
 }
 
-export async function registerConfig(ctx: SynapseContext) {
+export async function registerConfig(ctx: SynapseContext, store?: ConfigStore) {
   const paths = pathsFor(ctx);
+  const ownedStore = !store;
+  const targetStore = store ?? new ConfigStore(paths.profile);
   // register 会等待上一实例未完成的写入；它按新模板丢弃旧字段，但磁盘文件保持原样，之后再读取原始内容。
-  const handle = await ctx.dshLoader.config.register<SynapseConfig>(ctx, template);
+  const handle = await targetStore.register<SynapseConfig>(ctx as any, template);
   try {
     const snapshot = await readRaw(paths.profile);
     const migration = snapshot && migrateConfig(snapshot.value);
@@ -200,7 +203,19 @@ export async function registerConfig(ctx: SynapseContext) {
     }
   } catch (error) {
     handle.dispose();
+    if (ownedStore) targetStore.dispose();
     throw error;
   }
-  return handle;
+  if (!ownedStore) return handle;
+  const dispose = handle.dispose.bind(handle);
+  return {
+    ...handle,
+    dispose() {
+      try {
+        dispose();
+      } finally {
+        targetStore.dispose();
+      }
+    },
+  };
 }

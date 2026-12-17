@@ -11,7 +11,7 @@ import type {
 import { instructionFor } from "./files.js";
 import { Harness, userInputParts, type AskApproval } from "./harness.js";
 import { abortable, turnSignal } from "./abort.js";
-import type { HostAPI } from "@dsh-plugin/dsh-loader";
+import type { SynapseHost } from "./host.js";
 import { learningTools } from "./native-tools.js";
 import { learningDelegations } from "./learning.js";
 import { chatTools } from "./chat-tools.js";
@@ -29,12 +29,13 @@ export class Agent {
   memory: import("./memory.js").Memory;
   skills: import("./files.js").SkillStore;
   mcp: import("./mcp.js").McpManager;
-  private loader: HostAPI;
+  private loader: SynapseHost;
   private sendVoice?: VoiceSender;
   private sendMessage?: MessageSender;
   private checkGroupSend?: GroupSendCheck;
 
   constructor({
+    host,
     loader,
     config,
     paths,
@@ -45,7 +46,8 @@ export class Agent {
     sendMessage,
     checkGroupSend,
   }: {
-    loader: HostAPI;
+    host?: SynapseHost;
+    loader?: SynapseHost;
     config: ConfigSource;
     paths: PluginPaths;
     memory: import("./memory.js").Memory;
@@ -55,8 +57,9 @@ export class Agent {
     sendMessage?: MessageSender;
     checkGroupSend?: GroupSendCheck;
   }) {
-    Object.assign(this, { loader, config, paths, memory, skills, mcp, sendVoice, sendMessage, checkGroupSend });
-    this.harness = new Harness(loader, config, paths, mcp);
+    const resolved = host ?? loader;
+    Object.assign(this, { loader: resolved, config, paths, memory, skills, mcp, sendVoice, sendMessage, checkGroupSend });
+    this.harness = new Harness(resolved!, config, paths, mcp);
   }
   async context(input: unknown, channel: Channel, signal?: AbortSignal) {
     signal?.throwIfAborted();

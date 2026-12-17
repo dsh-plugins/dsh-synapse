@@ -1,5 +1,6 @@
 import * as React from "react";
-import type { ConfigPanelProps, ConfigValues, ConfigView } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
+import type { ConfigValues, ConfigView } from "@dsh-plugin/dsh-config-api";
 import type { SynapseConfig } from "../types.js";
 import type { Edit } from "./settings-context.js";
 
@@ -26,7 +27,7 @@ function merge(base: unknown, draft: unknown, remote: unknown): unknown {
 
 export function useSettingsDraft({ view, client }: ConfigPanelProps) {
   const store = React.useRef({ base: view, draft: config(view), latest: view, conflict: "" });
-  const pending = React.useRef<AbortController>();
+  const pending = React.useRef<AbortController | undefined>(undefined);
   const [, render] = React.useReducer((n: number) => n + 1, 0);
   const [saving, setSaving] = React.useState(false);
   React.useEffect(() => () => pending.current?.abort(), []);

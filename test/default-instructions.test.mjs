@@ -6,7 +6,7 @@ import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { instructionFor } from "../lib/host/files.js";
 import { Agent } from "../lib/host/agent.js";

@@ -1,11 +1,11 @@
-import type { HostAPI } from "@dsh-plugin/dsh-loader";
+import type { SynapseHost } from "./host.js";
 import { abortable } from "./abort.js";
 
 /** 仅使用原生工厂返回的句柄释放写入权，不改动持久化锁文件。 */
 export class SessionOwnership {
   private handles = new WeakMap<object, any>();
   private patches: { dispose(): void }[] = [];
-  constructor(private loader: HostAPI) {
+  constructor(private loader: SynapseHost) {
     const agents = loader.services.get("agents");
     if (!agents || !loader.patch?.method) { return; }
     try {

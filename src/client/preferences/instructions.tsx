@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { ConfigResource } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigResource } from "@dsh-plugin/dsh-config-api";
 import { Button, Textarea } from "@dsh-plugin/dsh-ui-components";
 import type { SettingsContext } from "../settings-context.js";
 import { ErrorNotice, useRequests } from "../shared.js";

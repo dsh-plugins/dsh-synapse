@@ -1,6 +1,6 @@
 import { unlink } from "node:fs/promises";
-import type { ConfigOperationContext } from "@dsh-plugin/dsh-loader/config";
-import { ConfigError } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigOperationContext } from "@dsh-plugin/dsh-config-api";
+import { ConfigError } from "@dsh-plugin/dsh-config-api";
 import { atomicWrite, instructionFor, revisionOf, safePath } from "./files.js";
 import type { Channel, PluginPaths, SynapseConfig } from "./types.js";
 

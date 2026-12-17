@@ -5,7 +5,6 @@
   "type": "module",
   "main": "lib/host/index.js",
   "exports": {
-    "./loader-check": "./loader-check.mjs",
     ".": "./lib/host/index.js",
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
@@ -13,7 +12,6 @@
     "./icon": "./icon.svg"
   },
   "files": [
-    "loader-check.mjs",
     "src",
     "lib",
     "vendor",
@@ -31,7 +29,8 @@
     "icon.svg"
   ],
   "engines": {
-    "node": ">=24.9.0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.3"
   },
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -44,9 +43,13 @@
     "pretest": "npm run build && npm run build:client"
   },
   "peerDependencies": {
-    "@dsh-plugin/dsh-loader": "^2.0.0-dev.41617773595"
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/dsh-agent-instructions": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.3"
   },
   "dependencies": {
+    "@dsh-plugin/dsh-config-api": "^0.1.1",
     "@modelcontextprotocol/sdk": "^1.25.1",
     "axios": "^1.13.5",
     "better-sqlite3": "^12.4.1",
@@ -77,17 +80,24 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
-    "@dsh-plugin/dsh-loader": "2.0.0-dev.41617773595",
-    "@dsh-plugin/dsh-ui-components": "0.1.0-dev.45076619532",
+    "@arco-design/web-react": "^2.66.18",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-agent-instructions": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.3",
+    "@dsh-plugin/dsh-ui-components": "^0.2.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.10.1",
-    "@types/react": "^18.3.31",
-    "@types/react-dom": "^18.3.7",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "esbuild": "^0.25.12",
     "jsdom": "^28.1.0",
+    "postcss": "^8.5.26",
     "prettier": "^3.7.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
     "tsdown": "^0.22.14",
     "typescript": "^5.9.3"
   },
@@ -98,7 +108,15 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@dsh-plugin/dsh-loader"
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }
   },

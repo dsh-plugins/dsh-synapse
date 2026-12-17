@@ -1,4 +1,4 @@
-import type { ConfigField } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 import type { SynapseConfig } from "./types.js";
 
 export const text = (

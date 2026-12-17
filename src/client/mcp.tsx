@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Arco, type ConfigPanelProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
 import { Button, Input, Icon, Table } from "@dsh-plugin/dsh-ui-components";
-import type { ConfigView, ConfigValue } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigView, ConfigValue } from "@dsh-plugin/dsh-config-api";
+import { Arco } from "./arco.js";
 import type { McpSpec } from "../types.js";
 import { mcpServerItem } from "../feature-config.js";
 import { DIALOG_CSS, Fields, fieldDefault, setAt } from "./fields.js";

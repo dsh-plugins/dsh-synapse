@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Arco, type ConfigPanelProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
+import { Arco } from "./arco.js";
 import { EditorDialog, ErrorNotice, MANAGER_CSS, Preview, useRequests } from "./shared.js";
 
 export function MemoryImportPanel(props: ConfigPanelProps) {

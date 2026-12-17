@@ -4,8 +4,8 @@ import { cp, mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
-import { defaultsFor, validateValues } from "@dsh-plugin/dsh-loader/config";
-import { ConfigStore } from "../node_modules/@dsh-plugin/dsh-loader/dist/services/config.js";
+import { defaultsFor, validateValues } from "@dsh-plugin/dsh-config-api";
+import { ConfigStore } from "@dsh-plugin/dsh-config-api/host";
 import { template, validateConfig } from "../lib/host/config.js";
 import { registerConfig, migrateConfig } from "../lib/host/config-migration.js";
 import { featureFiles } from "../lib/host/feature-config.js";
@@ -21,7 +21,8 @@ async function profileFixture(t, value, revision) {
   await mkdir(bot, { recursive: true });
   await writeFile(path.join(directory, "config.json"), JSON.stringify({ formatVersion: 1, revision, value }));
   const store = new ConfigStore(profile);
-  const ctx = { baseUrl: pathToFileURL(profile + path.sep).href, dshLoader: { config: store } };
+  t.after(() => store.dispose());
+  const ctx = { baseUrl: pathToFileURL(profile + path.sep).href };
   return { profile, directory, bot, store, ctx };
 }
 
@@ -70,7 +71,7 @@ function flatConfig() {
 test("平铺配置迁移到分组结构，保留全部值并备份原文件", async (t) => {
   const old = flatConfig();
   const f = await profileFixture(t, old, 4);
-  const handle = await registerConfig(f.ctx);
+  const handle = await registerConfig(f.ctx, f.store);
   t.after(() => handle.dispose());
   const { value: c, revision } = handle.get();
   assert.equal(revision, 5);
@@ -102,7 +103,7 @@ test("平铺配置迁移到分组结构，保留全部值并备份原文件", as
   assert.equal(backup.revision, 4);
   assert.equal(backup.value.httpToken, "http-secret");
   handle.dispose();
-  const again = await registerConfig(f.ctx);
+  const again = await registerConfig(f.ctx, f.store);
   assert.equal(again.get().revision, 5);
   again.dispose();
 });
@@ -136,7 +137,7 @@ test("旧 profile 目录可迁移、从原始备份恢复并再次生成同一�
   const config = path.join(f.directory, "config.json");
   const original = await readFile(config);
   const before = await readFile(path.join(f.bot, "hermes.json"));
-  const first = await registerConfig(f.ctx);
+  const first = await registerConfig(f.ctx, f.store);
   const snapshot = first.get();
   first.dispose();
   assert.equal(snapshot.revision, 10);
@@ -149,10 +150,10 @@ test("旧 profile 目录可迁移、从原始备份恢复并再次生成同一�
   const backup = await readFile(path.join(f.profile, "data/dsh-synapse/config-before-forms.json"));
   assert.deepEqual(backup, original);
   await writeFile(config, backup);
-  const restored = await registerConfig(f.ctx);
+  const restored = await registerConfig(f.ctx, f.store);
   assert.deepEqual(restored.get(), snapshot);
   restored.dispose();
-  const stable = await registerConfig(f.ctx);
+  const stable = await registerConfig(f.ctx, f.store);
   assert.deepEqual(stable.get(), snapshot);
   stable.dispose();
   assert.deepEqual(await readFile(path.join(f.bot, "hermes.json")), before);
@@ -211,7 +212,7 @@ test("现有分组仓库名单迁移后只开启卡片并保留订阅与凭据",
   Object.assign(old.github, { enabled: true, token: "旧令牌", webhookSecret: "旧密钥", allowedRepositories: ["foo/bar", "FOO/BAR", "foo/*"] });
   old.modules.github.subscriptions = [{ repository: "foo/bar", groups: [51] }];
   const f = await profileFixture(t, old, 11);
-  const handle = await registerConfig(f.ctx);
+  const handle = await registerConfig(f.ctx, f.store);
   t.after(() => handle.dispose());
   const { value, revision } = handle.get();
   assert.equal(revision, 12);
@@ -249,7 +250,7 @@ test("表单化之前的旧配置迁移，保留聊天命令写入的功能文�
   delete old.mcpServers;
   const f = await profileFixture(t, old, 7);
   await writeFile(path.join(f.bot, "hermes.json"), JSON.stringify({ groups: [789], requireMention: true }));
-  const handle = await registerConfig(f.ctx);
+  const handle = await registerConfig(f.ctx, f.store);
   t.after(() => handle.dispose());
   const { value: c, revision } = handle.get();
   assert.equal(revision, 8);
@@ -273,7 +274,7 @@ test("表单化之前的旧配置迁移，保留聊天命令写入的功能文�
   assert.equal(backup.value.llmKey, "old-key");
   assert.equal(JSON.parse(await readFile(path.join(f.directory, "config.json"), "utf8")).value.llmKey, undefined);
   handle.dispose();
-  const again = await registerConfig(f.ctx);
+  const again = await registerConfig(f.ctx, f.store);
   assert.equal(again.get().revision, 8);
   again.dispose();
 });

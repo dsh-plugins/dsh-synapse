@@ -1,4 +1,4 @@
-import type { ConfigPanel } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigPanel } from "@dsh-plugin/dsh-config-api";
 import { text, flag, mcpServerItem, num } from "./feature-config.js";
 import { activityField } from "./activity-config.js";
 import { memoryManagementPanels } from "./memory-panels.js";

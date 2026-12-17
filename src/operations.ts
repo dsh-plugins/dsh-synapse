@@ -1,10 +1,10 @@
-import { ConfigError } from "@dsh-plugin/dsh-loader/config";
+import { ConfigError } from "@dsh-plugin/dsh-config-api";
 import type {
   ConfigHandle,
   ConfigOperationContext,
   ConfigOperationResult,
   ConfigValue,
-} from "@dsh-plugin/dsh-loader/config";
+} from "@dsh-plugin/dsh-config-api";
 import type { SynapseConfig } from "./types.js";
 import type { createService } from "./index.js";
 import { memoryOperations } from "./memory-management.js";
@@ -51,7 +51,7 @@ export function registerOperations(
   status: () => string,
 ) {
   if (!handle.registerOperation)
-    throw new Error("请升级 dsh-loader 到支持配置卡片操作区的版本");
+    throw new Error("当前配置句柄不支持配置卡片操作区");
   const mcpSnapshot = (resource) => {
     const current = handle.get();
     if (resource?.id !== "mcp-servers" || resource.revision !== current.revision) {

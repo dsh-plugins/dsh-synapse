@@ -1,4 +1,4 @@
-import type { ConfigField } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 import { array, flag, num, object, text, strings, ids } from "./feature-config.js";
 
 /** 群聊概率与空闲策略的可继承参数；概率以万分比整数持久化。 */

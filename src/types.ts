@@ -1,5 +1,5 @@
-import type { HostAPI, CordisContext } from "@dsh-plugin/dsh-loader";
-import type { ConfigModelValue } from "@dsh-plugin/dsh-loader/config";
+import type { CordisContextLike, SynapseHost } from "./host.js";
+import type { ConfigModelValue } from "@dsh-plugin/dsh-config-api";
 import type { ActivityConfig } from "./activity-config.js";
 export type Channel = "chat" | "review";
 /** 聊天网关提供的发送者信息，工具执行时用于限定群号和管理权限。 */
@@ -231,8 +231,8 @@ export interface SynapseConfig {
 }
 export type ConfigSource = () => SynapseConfig;
 export type ErrorSink = (error: Error) => void;
-export interface SynapseContext extends CordisContext {
-  dshLoader: HostAPI;
+export interface SynapseContext extends CordisContextLike {
+  host?: SynapseHost;
   baseUrl?: string;
 }
 export interface MemoryItem {

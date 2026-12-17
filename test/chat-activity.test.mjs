@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import path from "node:path";
 import os from "node:os";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template, validateConfig } from "../lib/host/config.js";
 import { ChatState } from "../lib/host/chat-state.js";
 import { ChatActivity, finalProbability, quietTime } from "../lib/host/chat-activity.js";

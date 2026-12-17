@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Arco, Scrollbar, Markdown } from "@dsh-plugin/dsh-loader/client";
+import { Arco, Scrollbar, Markdown } from "./arco.js";
 
 export const MANAGER_CSS = `
 .synapse-manager-toolbar{display:flex;justify-content:flex-end;gap:8px;margin:8px 0}

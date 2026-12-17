@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { CloudStore } from "../lib/host/word-cloud-core.js";
 import { operationFixture } from "./fixtures/operations.mjs";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { loadClient } from "./fixtures/client.mjs";
+import { loadClient, fireMouseEnter, fireMouseLeave, fireFocus, fireBlur } from "./fixtures/client.mjs";
 
 const epoch = Date.parse("2026-11-06T04:00:00Z");
 
@@ -93,8 +93,7 @@ test("词云按钮打开 Arco 弹窗，大小字重与悬浮概率正确，支�
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
   const f = await fixture(t);
   const { createRoot } = await import("react-dom/client");
-  const { Simulate } = await import("react-dom/test-utils");
-  const { panels } = await loadClient({ realFacade: true });
+  const { panels } = await loadClient();
   const Panel = panels.find(item => item.id === "activity").component;
   let mode = "normal", pendingSignal;
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -134,12 +133,12 @@ test("词云按钮打开 Arco 弹窗，大小字重与悬浮概率正确，支�
   assert.ok(parseFloat(hot.style.fontSize) > parseFloat(low.style.fontSize));
   assert.ok(Number(hot.style.fontWeight) > Number(low.style.fontWeight));
   assert.ok(hot.classList.contains("is-hot")); assert.ok(!low.classList.contains("is-hot"));
-  await act(async () => Simulate.mouseEnter(hot));
+  await act(async () => fireMouseEnter(hot));
   await until(() => document.querySelector(".arco-tooltip-content")?.textContent.includes("3.50%"));
   assert.ok(document.querySelector(".arco-tooltip-content").textContent.includes("参与热词加成"));
-  await act(async () => { Simulate.mouseLeave(hot); Simulate.focus(low); });
+  await act(async () => { fireMouseLeave(hot); fireFocus(low); });
   await until(() => [...document.querySelectorAll(".arco-tooltip-content")].some(item => item.textContent.includes("1.25%") && item.textContent.includes("未达到 3 条消息")));
-  await act(async () => Simulate.blur(low));
+  await act(async () => fireBlur(low));
   mode = "error"; await click("刷新词云", modal());
   await until(() => modal()?.textContent.includes("词云读取测试失败"));
   mode = "normal"; await click("刷新词云", modal());

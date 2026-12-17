@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ConfigStore } from "../../node_modules/@dsh-plugin/dsh-loader/dist/services/config.js";
+import { ConfigStore } from "@dsh-plugin/dsh-config-api/host";
 import { template } from "../../lib/host/config.js";
 import { registerOperations } from "../../lib/host/operations.js";
 import { SkillStore } from "../../lib/host/files.js";

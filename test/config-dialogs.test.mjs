@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import React, { act } from "react";
 import { JSDOM } from "jsdom";
 import { operationFixture } from "./fixtures/operations.mjs";
-import { loadClient } from "./fixtures/client.mjs";
+import { loadClient, fireChange } from "./fixtures/client.mjs";
 
 test("功能弹窗的嵌套字段可新增、编辑和删除并保留其他配置", async (t) => {
   const dom = new JSDOM("<!doctype html><body></body>");
@@ -11,7 +11,6 @@ test("功能弹窗的嵌套字段可新增、编辑和删除并保留其他配�
   globalThis.document = dom.window.document;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const { createRoot } = await import("react-dom/client");
-  const { Simulate } = await import("react-dom/test-utils");
   const f = await operationFixture();
   const { dialogs } = await loadClient();
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -41,7 +40,7 @@ test("功能弹窗的嵌套字段可新增、编辑和删除并保留其他配�
   function edit(id, value) {
     const input = document.getElementById(id);
     assert(input, id);
-    act(() => Simulate.change(input, { target: { value } }));
+    act(() => fireChange(input, value));
   }
   const initial = f.handle.get().value.modules;
   render("modules", initial);
@@ -83,8 +82,7 @@ test("GitHub 仓库连接表默认只勾选卡片，可独立切换并保存三�
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
   const { createRoot } = await import("react-dom/client");
-  const { Simulate } = await import("react-dom/test-utils");
-  const { dialogs } = await loadClient({ realFacade: true });
+  const { dialogs } = await loadClient();
   const f = await operationFixture();
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   t.after(async () => {
@@ -109,7 +107,7 @@ test("GitHub 仓库连接表默认只勾选卡片，可独立切换并保存三�
   };
   click("新增仓库");
   const name = document.querySelector('input[placeholder="owner/repo"]');
-  act(() => Simulate.change(name, { target: { value: "owner/repo" } }));
+  act(() => fireChange(name, "owner/repo"));
   const checkboxes = [...document.querySelectorAll('input[type="checkbox"]')];
   assert.deepEqual(checkboxes.map(box => box.checked), [false, false, true]);
   act(() => checkboxes[0].click());

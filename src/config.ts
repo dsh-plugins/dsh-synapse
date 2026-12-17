@@ -1,5 +1,5 @@
-import { defineConfig, validateValues } from "@dsh-plugin/dsh-loader/config";
-import type { ConfigField } from "@dsh-plugin/dsh-loader/config";
+import { defineConfig, validateValues } from "@dsh-plugin/dsh-config-api";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 import type { SynapseConfig } from "./types.js";
 import { panels } from "./operation-panels.js";
 import { activityField, validateActivity } from "./activity-config.js";

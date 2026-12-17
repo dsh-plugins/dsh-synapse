@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Arco, type ConfigPanelProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
 import { Button, Icon, Input, Table } from "@dsh-plugin/dsh-ui-components";
-import type { ConfigResource } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigResource } from "@dsh-plugin/dsh-config-api";
+import { Arco } from "./arco.js";
 import { EditorDialog, ErrorNotice, MANAGER_CSS, Preview, TableArea, useRequests } from "./shared.js";
 
 interface SkillRow { name: string; title: string; inherited: boolean; revision: string }

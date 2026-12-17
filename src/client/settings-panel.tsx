@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Button, DisclosureRow, DshProvider, Icon, Input, SettingsRow } from "@dsh-plugin/dsh-ui-components";
-import type { ConfigField, ConfigPanelProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 import { ChannelsSection } from "./channels/index.js";
 import { listGroups } from "./channels/groups-model.js";
 import { PreferencesSection } from "./preferences/index.js";

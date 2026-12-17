@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Arco, type ConfigPanelProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigPanelProps } from "@dsh-plugin/dsh-config-api/client";
 import { Button, Icon, Input, Pagination, SegmentedControl, Table } from "@dsh-plugin/dsh-ui-components";
-import type { ConfigResource } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigResource } from "@dsh-plugin/dsh-config-api";
+import { Arco } from "../arco.js";
 import type { Channel } from "../../types.js";
 import type { SettingsContext } from "../settings-context.js";
 import { EditorDialog, ErrorNotice, useRequests } from "../shared.js";
@@ -16,7 +17,7 @@ interface MemorySummary { id: number; channel: Channel; source: string; summary:
 interface MemoryDocument extends Omit<MemorySummary,"summary"> { text: string }
 interface Page { items: MemorySummary[]; total: number; page: number }
 
-function MemoryDetail({ value, resource, view, client, close, changed }: ConfigPanelProps & {
+function MemoryDetail({ value, resource, view, client, close, changed }: Omit<ConfigPanelProps, "value"> & {
   value: MemoryDocument; resource: ConfigResource; close(): void; changed(): void;
 }) {
   const request = useRequests();

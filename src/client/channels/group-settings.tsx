@@ -18,7 +18,7 @@ export function GroupSettings({ ctx, group, close }: { ctx: SettingsContext; gro
   const [name, setName] = React.useState(group.name);
   const [tab, setTab] = React.useState("behavior"), [deleting, setDeleting] = React.useState(false);
   const [error, setError] = React.useState(""), [looking, setLooking] = React.useState(false);
-  const lookup = React.useRef<AbortController>();
+  const lookup = React.useRef<AbortController | undefined>(undefined);
   const newKey = React.useRef(0);
   React.useEffect(() => () => lookup.current?.abort(), []);
   async function refreshName() {

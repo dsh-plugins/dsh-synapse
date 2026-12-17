@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { Harness } from "../lib/host/harness.js";
 import { SessionBindings } from "../lib/host/session-bindings.js";

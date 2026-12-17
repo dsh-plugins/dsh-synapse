@@ -6,7 +6,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { ChatState } from "../lib/host/chat-state.js";
 import { ChatImages } from "../lib/host/chat-images.js";

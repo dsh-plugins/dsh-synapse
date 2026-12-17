@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, unlink, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { Agent } from "../lib/host/agent.js";
 import { template } from "../lib/host/config.js";
 import { hostFixture } from "./fixtures/host.mjs";

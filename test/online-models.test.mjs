@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template, validateConfig } from "../lib/host/config.js";
 import { Inference } from "../lib/host/runtime.js";
 import { Memory } from "../lib/host/memory.js";

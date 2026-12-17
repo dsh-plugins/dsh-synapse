@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { HostAPI } from "@dsh-plugin/dsh-loader";
+import type { SynapseHost } from "./host.js";
 import type {
   ConfigSource,
   Channel,
@@ -162,7 +162,7 @@ export class Harness {
   private bindings: SessionBindings;
   private ownership: SessionOwnership;
   constructor(
-    private loader: HostAPI,
+    private loader: SynapseHost,
     private config: ConfigSource,
     private paths: PluginPaths,
     private mcp: McpManager,

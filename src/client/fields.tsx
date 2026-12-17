@@ -1,12 +1,12 @@
 /**
  * dsh-synapse 配置弹窗的通用字段渲染器。
  *
- * 与 dsh-loader 内置表单等价：按 ConfigField 声明渲染 label / 控件 / 描述 /
+ * 与内置配置表单等价：按 ConfigField 声明渲染 label / 控件 / 描述 /
  * 错误，支持嵌套 object / array 与 group 折叠分组。弹窗是独立 React 根，
  * 必须在此自带布局样式，不能依赖宿主 CSS。
  */
 import * as React from "react";
-import type { ConfigField } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 
 /** 弹窗自带的紧凑布局样式（data-synapse-config 标记避免重复注入）。 */
 export const DIALOG_CSS = `

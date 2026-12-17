@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { HostAPI } from "@dsh-plugin/dsh-loader";
+import type { SynapseHost } from "./host.js";
 import type { AvailableTool, Channel, ConfigSource } from "./types.js";
 import type { Memory } from "./memory.js";
 import type { SkillStore } from "./files.js";
@@ -7,7 +7,7 @@ import { abortable } from "./abort.js";
 import { learningTools, nativeTool, textArgument } from "./native-tools.js";
 
 /** 主模型按需调用子代理总结，子代理可阅读宿主 SKILL，并使用当前通道的总结工具。 */
-export function learningDelegations(loader: HostAPI, config: ConfigSource, memory: Memory, skills: SkillStore, channel: Channel): AvailableTool[] {
+export function learningDelegations(loader: SynapseHost, config: ConfigSource, memory: Memory, skills: SkillStore, channel: Channel): AvailableTool[] {
   return (["memory", "skill"] as const).filter(kind => enabled(kind)).map(kind => nativeTool(
     `synapse_${kind}_summarize`,
     kind === "memory"
@@ -29,7 +29,7 @@ export function learningDelegations(loader: HostAPI, config: ConfigSource, memor
       let configured = false, setupError: unknown, activation;
       const off = agents.ctx.on("agent/created", ({ agent }) => {
         if (agent.id !== childId) {
-          return;
+          return undefined;
         }
         let steps = 0;
         releases.push(agent.ctx.on("agent/pre-step", (event, next) => {
@@ -71,6 +71,7 @@ export function learningDelegations(loader: HostAPI, config: ConfigSource, memor
         } catch (error) {
           setupError = error;
         }
+        return undefined;
       });
       let finish;
       const legacyResult = new Promise(resolve => { finish = resolve; });

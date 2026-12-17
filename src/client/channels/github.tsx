@@ -90,7 +90,7 @@ export function GithubSection(ctx: SettingsContext) {
             { title: "操作", width: 86, fixed: "right", render: (_, r) => <Button size="sm" variant="text" onClick={() => open("subscriptions", subscriptions.findIndex(item => item.repository === (r as Subscription).repository))}>编辑</Button> },
           ]}/>
       </div></TabPane>
-      <TabPane key="reviews" title="审查记录"><ReviewsPanel {...ctx}/></TabPane>
+      <TabPane key="reviews" title="审查记录"><ReviewsPanel view={ctx.view} client={ctx.client}/></TabPane>
     </Tabs>
     {draft && <Dialog title={(removing ? "移除" : draft.index < 0 ? "添加" : "编辑") + (draft.kind === "rules" ? "仓库规则" : "群通知订阅")} close={close} footer={
       <div className="groups-dialog-actions">

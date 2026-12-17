@@ -1,4 +1,4 @@
-import type { ConfigPanel } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigPanel } from "@dsh-plugin/dsh-config-api";
 import { array, flag, num, select, text } from "./feature-config.js";
 
 const categories: [string, string][] = [["chat", "聊天（QQ / Discord 共享）"], ["review", "GitHub 审查"]];

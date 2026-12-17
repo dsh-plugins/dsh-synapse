@@ -5,14 +5,14 @@ import { createServer } from "node:http";
 import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
-import { ConfigStore } from "../node_modules/@dsh-plugin/dsh-loader/dist/services/config.js";
+import { ConfigStore } from "@dsh-plugin/dsh-config-api/host";
 import { registerConfig } from "../lib/host/config-migration.js";
 import { registerOperations } from "../lib/host/operations.js";
 import { addGroup } from "../lib/host/client/channels/groups-model.js";
 
 const configId = "dsh-synapse";
 const settings = "settings.save";
-test("legacy profile upgrades and persists settings through Loader with mocked OneBot", async t => {
+test("legacy profile upgrades and persists settings through ConfigStore with mocked OneBot", async t => {
   const profile = await mkdtemp(path.join(os.tmpdir(), "synapse-settings-"));
   await cp(new URL("./fixtures/legacy-profile/", import.meta.url), profile, { recursive: true });
   const calls = [];
@@ -27,7 +27,7 @@ test("legacy profile upgrades and persists settings through Loader with mocked O
   });
   const open = async () => {
     const store = new ConfigStore(profile);
-    const handle = await registerConfig({ baseUrl: pathToFileURL(profile + path.sep).href, dshLoader: { config: store } });
+    const handle = await registerConfig({ baseUrl: pathToFileURL(profile + path.sep).href }, store);
     registerOperations(handle, () => { throw new Error("Unexpected live service"); }, () => "test");
     return { store, handle };
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template, validateConfig } from "../lib/host/config.js";
 import { lookupGroup } from "../lib/host/group-directory.js";
 import { addGroup, applyGroup, listGroups, policyFor, readGroup, removeGroup } from "../lib/host/client/channels/groups-model.js";

@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Arco, type ConfigDialogProps } from "@dsh-plugin/dsh-loader/client";
+import type { ConfigDialogProps } from "@dsh-plugin/dsh-config-api/client";
+import { Arco } from "./arco.js";
 import type { GithubRepository } from "../types.js";
 import { newRepository } from "../github-repositories.js";
 import { MANAGER_CSS, TableArea } from "./shared.js";

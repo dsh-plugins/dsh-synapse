@@ -1,6 +1,6 @@
 import * as React from "react";
-import { ModelSelect } from "@dsh-plugin/dsh-loader/client";
-import { fieldDefault, type ConfigField, type ConfigModelValue } from "@dsh-plugin/dsh-loader/config";
+import { ModelSelect } from "@dsh-plugin/dsh-config-api/client";
+import { fieldDefault, type ConfigField, type ConfigModelValue } from "@dsh-plugin/dsh-config-api";
 import { Button, Field, Input, InputNumber, Select, Switch, Textarea } from "@dsh-plugin/dsh-ui-components";
 import type { SettingsContext } from "../settings-context.js";
 import { at, setAt } from "../fields.js";

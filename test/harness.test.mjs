@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { Harness } from "../lib/host/harness.js";
 import { hostFixture } from "./fixtures/host.mjs";

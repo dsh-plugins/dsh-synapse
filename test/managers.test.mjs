@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { loadClient } from "./fixtures/client.mjs";
+import { loadClient, fireChange, fireBlur } from "./fixtures/client.mjs";
 import { operationFixture } from "./fixtures/operations.mjs";
 
 test("管理表格与弹窗完成 Skill 预览编辑、MCP 草稿测试保存、Hermes 导入和审查任务重试", async (t) => {
@@ -14,8 +14,7 @@ test("管理表格与弹窗完成 Skill 预览编辑、MCP 草稿测试保存、
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
   const { createRoot } = await import("react-dom/client");
-  const { Simulate } = await import("react-dom/test-utils");
-  const { panels } = await loadClient({ realFacade: true });
+  const { panels } = await loadClient();
   const f = await operationFixture();
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const client = {
@@ -48,7 +47,7 @@ test("管理表格与弹窗完成 Skill 预览编辑、MCP 草稿测试保存、
   async function input(selector, value) {
     const element = document.querySelector(selector);
     assert(element, selector);
-    await act(async () => Simulate.change(element, { target: { value } }));
+    await act(async () => fireChange(element, value));
   }
   await f.invoke("skills.create", { name: "example", content: "# 预览标题\n旧内容" });
   await render("skills");
@@ -115,7 +114,7 @@ test("管理表格与弹窗完成 Skill 预览编辑、MCP 草稿测试保存、
   await click("编辑群聊策略", container); await until(() => modal());
   const base = modal().querySelector('input[aria-label="基础概率"]') || modal().querySelector('[aria-label="基础概率"] input');
   assert(base, "概率编辑器需要提供百分比输入");
-  await act(async () => { Simulate.change(base, { target: { value: "3.25" } }); Simulate.blur(base); });
+  await act(async () => { fireChange(base, "3.25"); fireBlur(base); });
   const blockedSelector = 'textarea[aria-label="概率回复屏蔽词"]';
   await input(blockedSelector, "第一项"); await input(blockedSelector, "第一项\n");
   assert.equal(document.querySelector(blockedSelector).value, "第一项\n");

@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template, validateConfig } from "../lib/host/config.js";
 import { SkillStore, instructionFor, pathsFor } from "../lib/host/files.js";
 import { Memory, parseHermes } from "../lib/host/memory.js";
@@ -157,7 +157,7 @@ test("cross-site and unavailable browser authentication are denied", () => {
   };
   assert.equal(
     browserAuthorized(
-      { dshLoader: { services: { get: () => undefined } } },
+      { get: () => undefined },
       { headers: {} },
       res,
     ),

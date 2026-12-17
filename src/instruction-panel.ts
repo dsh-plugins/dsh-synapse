@@ -1,4 +1,4 @@
-import type { ConfigPanel } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigPanel } from "@dsh-plugin/dsh-config-api";
 import { select, text } from "./feature-config.js";
 
 export const instructionPanel: ConfigPanel = {

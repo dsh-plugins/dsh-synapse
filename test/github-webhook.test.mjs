@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { JSDOM } from "jsdom";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { Agent } from "../lib/host/agent.js";
 import { template, validateConfig } from "../lib/host/config.js";
 import { Reviews } from "../lib/host/github.js";

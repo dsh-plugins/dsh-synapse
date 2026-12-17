@@ -1,4 +1,4 @@
-import { ConfigError, type ConfigOperationContext, type ConfigOperationResult } from "@dsh-plugin/dsh-loader/config";
+import { ConfigError, type ConfigOperationContext, type ConfigOperationResult } from "@dsh-plugin/dsh-config-api";
 import { Memory, parseHermes } from "./memory.js";
 import type { Channel, ConfigSource, SynapseConfig } from "./types.js";
 

@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template, validateConfig } from "../lib/host/config.js";
 import { synthesizeSpeech, speechTools } from "../lib/host/speech.js";
 import { deliverVoice } from "../lib/host/bot-speech.js";

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createPatchAPI } from "@dsh-plugin/dsh-loader/patch";
+import { createPatchAPI } from "../../lib/host/patch.js";
 
 // Native lifecycle contract fixture; durable history survives owner disposal.
 export function hostFixture(execute = async () => "done", { legacySubagents = false, workspaces = false } = {}) {

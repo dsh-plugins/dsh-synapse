@@ -7,7 +7,7 @@ import { once } from "node:events";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { defaultsFor } from "@dsh-plugin/dsh-loader/config";
+import { defaultsFor } from "@dsh-plugin/dsh-config-api";
 import { template } from "../lib/host/config.js";
 import { McpManager } from "../lib/host/mcp.js";
 import { Bot } from "../lib/host/bot.js";
@@ -386,17 +386,13 @@ test("full upstream bot starts, connects OneBot and executes /help and native qu
     await new Promise((r) => http.close(r));
   }
 });
-test("loader 2.0 lifecycle registers, authenticates routes and disposes services", async () => {
+test("0.3.0-rc.3 lifecycle registers config bridge, authenticates routes and disposes services", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "synapse-host-"));
   const profile = path.join(home, "profiles", "test");
   await mkdir(profile, { recursive: true });
-  const c = {
-    ...defaultsFor(template.fields),
-  };
   const routes = new Map(),
     registrations = new Map(),
     cleanups = [];
-  let registered, watched;
   const ctx = {
     baseUrl: pathToFileURL(profile + path.sep).href,
     effect(fn) {
@@ -404,6 +400,9 @@ test("loader 2.0 lifecycle registers, authenticates routes and disposes services
     },
     logger: { warn() {} },
     get(name) {
+      if (name === "connection") {
+        return { authorizeIndex: () => true };
+      }
       if (name !== "webServer") return;
       return {
         register(route) {
@@ -416,62 +415,37 @@ test("loader 2.0 lifecycle registers, authenticates routes and disposes services
         },
       };
     },
-    dshLoader: {
-      config: {
-        async register(owner, t) {
-          registered = t;
-          return {
-            get: () => ({ value: c }),
-            dispose() {},
-            watch(fn) {
-              watched = fn;
-              return () => {
-                watched = null;
-              };
-            },
-            registerOperation() {
-              return () => {};
-            },
-          };
-        },
-      },
-      services: { get: () => ({ authorizeIndex: () => true }) },
-      web: Object.fromEntries(
-        ["register", "post", "get"].map((method) => [
-          method,
-          (p, h) => {
-            routes.set(p, h);
-            return () => routes.delete(p);
-          },
-        ]),
-      ),
-    },
   };
-  await apply(ctx);
-  assert.equal(registered.id, "dsh-synapse");
-  assert(watched);
-  assert(routes.has("/hooks/dsh-synapse/github"));
-  assert.equal(registrations.get("/hooks/dsh-synapse/github").auth, "anonymous");
-  assert(!routes.has("/synapse"));
-  assert(!routes.has("/synapse-panel.js"));
-  const status = await new Promise((resolve) =>
-    routes.get("/api/dsh-synapse/")(
-      { url: "/api/dsh-synapse/status", headers: {} },
-      {
-        writeHead() {},
-        end(s) {
-          resolve(JSON.parse(s));
+  try {
+    await apply(ctx);
+    assert(routes.has("/api/dsh-config/dsh-synapse"));
+    assert.equal(registrations.get("/api/dsh-config/dsh-synapse").auth, "required");
+    assert(routes.has("/api/dsh-synapse/"));
+    assert.equal(registrations.get("/api/dsh-synapse/").auth, "required");
+    assert(routes.has("/hooks/dsh-synapse/github"));
+    assert.equal(registrations.get("/hooks/dsh-synapse/github").auth, "anonymous");
+    assert(!routes.has("/synapse"));
+    assert(!routes.has("/synapse-panel.js"));
+    const status = await new Promise((resolve) =>
+      routes.get("/api/dsh-synapse/")(
+        { url: "/api/dsh-synapse/status", headers: {} },
+        {
+          writeHead() {},
+          end(s) {
+            resolve(JSON.parse(s));
+          },
         },
-      },
-    ),
-  );
-  assert.equal(status.running, true);
-  assert.equal(status.bot, "stopped");
-  const closing = cleanups.map(fn => fn());
-  assert(closing.some(result => result instanceof Promise));
-  await Promise.all(closing);
-  assert.equal(routes.size, 0);
-  assert.equal(watched, null);
+      ),
+    );
+    assert.equal(status.running, true);
+    assert.equal(status.bot, "stopped");
+    const closing = cleanups.map(fn => fn());
+    assert(closing.some(result => result instanceof Promise));
+    await Promise.all(closing);
+    assert.equal(routes.size, 0);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test("service shutdown releases the gateway while a config command waits for its write", { timeout: 10000 }, async () => {
@@ -485,7 +459,7 @@ test("service shutdown releases the gateway while a config command waits for its
   const queuedWrite = Promise.withResolvers();
   const service = await createService({
     baseUrl: pathToFileURL(profile + path.sep).href,
-    dshLoader: { services: { get: () => undefined } },
+    get: () => undefined,
   }, config, () => {}, (_value, _source, _previous, signal) => {
     entered.resolve(signal);
     return queuedWrite.promise;

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Button, Field, Radio, RadioGroup, Select } from "@dsh-plugin/dsh-ui-components";
-import type { ConfigField } from "@dsh-plugin/dsh-loader/config";
+import type { ConfigField } from "@dsh-plugin/dsh-config-api";
 import type { SettingsContext } from "../settings-context.js";
 import { ActivityPanel, ActivityParameters } from "../activity.js";
 import { getFields, SettingsFields } from "./fields.js";
