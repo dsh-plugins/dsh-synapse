@@ -270,3 +270,81 @@ test("总结失败、服务不可用与开关变更均返回工具错误，主�
   assert.equal(host.listenerCount("agent/created"), 0);
   assert.equal(memory.list("chat").length, 0);
 });
+
+for (const legacySubagents of [false, true]) {
+  test(`learningModel 独立覆盖总结子代理模型且不与 subagentModel 互相干扰（旧 API：${legacySubagents}）`, async (t) => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "synapse-learning-model-"));
+    const paths = { home, profile: home, data: path.join(home, "data"), skills: path.join(home, "skills") };
+    const c = defaultsFor(template.fields);
+    c.chatModel = { provider: "chat", model: "selected", reasoningEffort: "high" };
+    c.subagentModel = { provider: "sub", model: "worker" };
+    c.learningModel = { provider: "learn", model: "mini" };
+    const memory = new Memory(":memory:", { embed: async () => [1, ...Array(511).fill(0)] }, () => c);
+    const skills = new SkillStore(paths);
+    const observed = [];
+    const capturedSpecs = [];
+    let skillSeq = 0;
+    const host = hostFixture(async ({ options, tools, signal, selected }) => {
+      const call = (name, args) => tools.find((tool) => tool.name === name).execute(args, { signal });
+      if (options.meta?.origin === "subagent") {
+        observed.push(selected.at(-1));
+        if (tools.some(tool => tool.name === "synapse_memory_save")) {
+          await call("synapse_memory_save", { text: `独立总结模型记忆-${++skillSeq}` });
+        } else {
+          await call("synapse_skill_save", { name: `auto-chat-model-${++skillSeq}`, content: "# 总结\n确认生效。" });
+        }
+        return "完成总结";
+      }
+      await call("synapse_memory_summarize", { evidence: "记住这条事实" });
+      await call("synapse_skill_summarize", { evidence: "记录这个可复用步骤" });
+      return "主会话完成";
+    }, { legacySubagents });
+
+    const subagents = host.loader.services.get("subagents");
+    if (!legacySubagents) {
+      // 模拟 DSH 0.3.0-rc.3：spawn 提供方仅声明 continuable: true，不提供旧 prepareContinuable。
+      subagents.getProvider = () => ({ continuable: true, capabilities: { agentOptions: true } });
+      const origStart = subagents.startActivation;
+      subagents.startActivation = async (spec) => {
+        capturedSpecs.push(spec);
+        return origStart(spec);
+      };
+    }
+
+    const agent = new Agent({ loader: host.loader, config: () => c, paths, memory, skills, mcp: { available: async () => [] } });
+    t.after(async () => { await agent.close(); memory.close(); await rm(home, { recursive: true, force: true }); });
+
+    await agent.run("总结测试1", "chat", [], undefined, undefined, "", undefined, "chat:learning-model");
+    assert.deepEqual(observed, [
+      { provider: "learn", model: "mini" },
+      { provider: "learn", model: "mini" },
+    ]);
+    if (!legacySubagents) {
+      assert.deepEqual(capturedSpecs.map(spec => spec.agentOptions), [
+        { provider: "learn", model: "mini", reasoningEffort: undefined },
+        { provider: "learn", model: "mini", reasoningEffort: undefined },
+      ]);
+    }
+
+    // 与主模型同路由但省略 reasoningEffort 时，总结子代理清除父会话推理强度
+    c.learningModel = { provider: "chat", model: "selected" };
+    observed.length = 0;
+    await agent.run("总结测试2", "chat", [], undefined, undefined, "", undefined, "chat:learning-model");
+    assert.deepEqual(observed, [
+      { provider: "chat", model: "selected" },
+      { provider: "chat", model: "selected" },
+    ]);
+
+    // 留空 learningModel 时，回退到通道主模型，不会被 subagentModel 劫持
+    c.learningModel = null;
+    observed.length = 0;
+    await agent.run("总结测试3", "chat", [], undefined, undefined, "", undefined, "chat:learning-model");
+    assert.deepEqual(observed, [c.chatModel, c.chatModel]);
+
+    const children = host.created.filter((item) => item.options.meta?.parentSession);
+    assert(children.every((child) => child.tools.length === 0 && child.sections.length === 0 && child.variables.size === 0 && child.listeners.size === 0));
+    await agent.close();
+    assert.equal(host.listenerCount("agent/created"), 0);
+    assert.equal(host.listenerCount("agent/disposed"), 0);
+  });
+}

@@ -40,7 +40,7 @@ export const sections = [
         "会话与权限",
         "新会话权限、模型与人设提示词",
         "sessions",
-        "SOUL.md AGENTS.md 规则 仅查看 工作区 完全权限 自动审查 超时",
+        "SOUL.md AGENTS.md 规则 仅查看 工作区 完全权限 自动审查 超时 聊天模型 审查模型 子代理默认模型 记忆 Skill 总结模型",
       ],
       [
         "notifications",

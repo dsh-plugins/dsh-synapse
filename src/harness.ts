@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { ConfigModelValue } from "@dsh-plugin/dsh-config-api";
 import type { SynapseHost } from "./host.js";
 import type {
   ConfigSource,
@@ -18,6 +19,50 @@ import { SessionBindings, type SessionBinding } from "./session-bindings.js";
 import { SessionOwnership } from "./session-ownership.js";
 import { safePath, type InstructionFile } from "./files.js";
 import { abortable, turnSignal } from "./abort.js";
+
+export interface ModelSelectionValue {
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+}
+
+export function normalizeModelSelection(
+  value: ConfigModelValue | ModelSelectionValue | null | undefined,
+): ModelSelectionValue | undefined {
+  if (!value?.provider || !value?.model) { return undefined; }
+  return value.reasoningEffort
+    ? { provider: value.provider, model: value.model, reasoningEffort: value.reasoningEffort }
+    : { provider: value.provider, model: value.model };
+}
+
+function sameModelSelection(a: ModelSelectionValue | undefined, b: ModelSelectionValue | undefined): boolean {
+  return Boolean(a && b)
+    && a!.provider === b!.provider
+    && a!.model === b!.model
+    && (a!.reasoningEffort ?? undefined) === (b!.reasoningEffort ?? undefined);
+}
+
+export function applyModelSelection(
+  agent: any,
+  selection: ModelSelectionValue,
+  registerFallback?: (dispose: () => void) => void,
+): void {
+  if (agent?.model?.select) {
+    const current = normalizeModelSelection(agent.model.current?.());
+    if (!sameModelSelection(current, selection)) {
+      agent.model.select(selection);
+    }
+    return;
+  }
+  if (!agent?.ctx?.on) { return; }
+  const release = agent.ctx.on("agent/request", async (event: any, next: () => Promise<any>) => {
+    const cfg = await next();
+    if (event?.agent && event.agent !== agent) { return cfg; }
+    const { reasoningEffort: _prevEffort, ...rest } = cfg ?? {};
+    return { ...rest, ...selection };
+  });
+  if (typeof release === "function") { registerFallback?.(release); }
+}
 
 /** 从当前用户消息提取原生会话和检索共用的内容段。 */
 export function userInputParts(input: unknown): { type: string; text?: unknown; image_url?: { url?: unknown } }[] {
@@ -161,14 +206,132 @@ export class Harness {
   private nextRunId = 1;
   private bindings: SessionBindings;
   private ownership: SessionOwnership;
+  private synapseAgentIds = new Set<string>();
+  private synapseSubagentIds = new Set<string>();
+  private explicitSubagentRequests = new Map<string, { route: ModelSelectionValue }[]>();
+  private trackedToolScopes = new WeakSet<object>();
+  private subagentDisposers: (() => void)[] = [];
   constructor(
     private loader: SynapseHost,
     private config: ConfigSource,
     private paths: PluginPaths,
     private mcp: McpManager,
+    private learningChildIds?: ReadonlySet<string>,
   ) {
     this.bindings = new SessionBindings(paths.data);
     this.ownership = new SessionOwnership(loader);
+  }
+
+  private trackExplicitSubagentCalls(scope: any): void {
+    if (!scope?.on || this.trackedToolScopes.has(scope)) { return; }
+    this.trackedToolScopes.add(scope);
+    scope.on("tools/execute", async (exec: any, next: () => Promise<any>) => {
+      const args = exec?.arguments;
+      const provider = typeof args?.provider === "string" ? args.provider : "";
+      const model = typeof args?.model === "string" ? args.model : "";
+      const reasoningEffort = typeof args?.reasoning_effort === "string" && args.reasoning_effort
+        ? args.reasoning_effort
+        : undefined;
+      const route = normalizeModelSelection(provider && model ? { provider, model, reasoningEffort } : undefined);
+      const agentId = exec?.agent?.id;
+      if (!route || !agentId) {
+        return await next();
+      }
+      const token = { route };
+      let list = this.explicitSubagentRequests.get(agentId);
+      if (!list) {
+        list = [];
+        this.explicitSubagentRequests.set(agentId, list);
+      }
+      list.push(token);
+      try {
+        return await next();
+      } finally {
+        const current = this.explicitSubagentRequests.get(agentId);
+        if (current) {
+          const idx = current.indexOf(token);
+          if (idx !== -1) { current.splice(idx, 1); }
+          if (current.length === 0) { this.explicitSubagentRequests.delete(agentId); }
+        }
+      }
+    });
+  }
+
+  private isSynapseSessionTree(parentId: string): boolean {
+    const agents = this.loader.services.get("agents");
+    const seen = new Set<string>();
+    let cur: string | undefined = parentId;
+    while (cur && !seen.has(cur)) {
+      if (this.synapseAgentIds.has(cur) || this.synapseSubagentIds.has(cur)) {
+        return true;
+      }
+      seen.add(cur);
+      cur = agents?.get?.(cur)?.session?.header?.parentSession;
+    }
+    return false;
+  }
+
+  private consumeExplicitSubagentRequest(parentId: string, current: ModelSelectionValue | undefined): boolean {
+    const list = this.explicitSubagentRequests.get(parentId);
+    if (!list || list.length === 0) { return false; }
+    const idx = current ? list.findIndex(item => sameModelSelection(item.route, current)) : 0;
+    if (idx === -1) { return false; }
+    list.splice(idx, 1);
+    if (list.length === 0) { this.explicitSubagentRequests.delete(parentId); }
+    return true;
+  }
+
+  private detachSubagentListeners(): void {
+    for (const dispose of this.subagentDisposers.splice(0).reverse()) {
+      dispose();
+    }
+  }
+
+  private syncSubagentModelListener(): void {
+    if (this.shutdown.signal.aborted || !normalizeModelSelection(this.config().subagentModel)) {
+      this.detachSubagentListeners();
+      return;
+    }
+    if (this.subagentDisposers.length > 0) { return; }
+    const agents = this.loader.services.get("agents");
+    if (!agents?.ctx?.on) { return; }
+    const offDisposed = agents.ctx.on("agent/disposed", ({ agent }: any) => {
+      if (!agent?.id) { return; }
+      this.synapseSubagentIds.delete(agent.id);
+      this.explicitSubagentRequests.delete(agent.id);
+    });
+    const offCreated = agents.ctx.on("agent/created", ({ agent, source }: any) => {
+      if (!agent?.id) { return undefined; }
+      const header = agent.session?.header;
+      if (header?.origin !== "subagent" && !header?.parentSession) { return undefined; }
+      if (this.learningChildIds?.has(agent.id)) { return undefined; }
+      const parentId = header?.parentSession;
+      if (!parentId || !this.isSynapseSessionTree(parentId)) { return undefined; }
+      this.synapseSubagentIds.add(agent.id);
+      this.trackExplicitSubagentCalls(agent.ctx);
+      if (source === "resume") { return undefined; }
+      const subagentSelection = normalizeModelSelection(this.config().subagentModel);
+      if (!subagentSelection) { return undefined; }
+      const current = normalizeModelSelection(agent.model?.current?.() ?? agent.options);
+      if (this.consumeExplicitSubagentRequest(parentId, current)) { return undefined; }
+      if (current) {
+        const parentAgent = agents.get?.(parentId);
+        const parentResident = [...this.residents.values()].find(r => r.handle?.agent?.id === parentId);
+        const parentSelection = normalizeModelSelection(
+          parentAgent?.model?.current?.() ?? parentAgent?.options ?? parentResident?.latestSelection,
+        );
+        const globalDefault = normalizeModelSelection(
+          this.loader.services.get("subagentModelSelection")?.defaultRoute?.(),
+        );
+        const inheritedParent = !parentSelection || sameModelSelection(current, parentSelection);
+        const usedGlobalDefault = Boolean(globalDefault && sameModelSelection(current, globalDefault));
+        if (!inheritedParent && !usedGlobalDefault) { return undefined; }
+      }
+      applyModelSelection(agent, subagentSelection);
+      return undefined;
+    });
+    if (typeof offDisposed === "function") { this.subagentDisposers.push(offDisposed); }
+    if (typeof offCreated === "function") { this.subagentDisposers.push(offCreated); }
   }
 
   busy(key: string): boolean {
@@ -341,9 +504,10 @@ export class Harness {
     options?: { steer?: boolean; route?: ChatRoute },
   ): Promise<string> {
     const config = this.config();
+    this.syncSubagentModelListener();
     const signal = turnSignal(config.limits.timeoutSec, this.shutdown.signal, ...(callerSignal ? [callerSignal] : []));
-    const selection = (channel === "review" ? config.reviewModel : config.chatModel)
-      ?? this.loader.services.get("agentDefaultModel")?.currentSelection?.();
+    const selection = normalizeModelSelection(channel === "review" ? config.reviewModel : config.chatModel)
+      ?? normalizeModelSelection(this.loader.services.get("agentDefaultModel")?.currentSelection?.());
     if (!selection?.provider || !selection?.model) {
       throw new Error("请为此通道选择模型，或在 DSH 模型设置中选择默认模型");
     }
@@ -422,6 +586,7 @@ export class Harness {
         resident.latestRoute = options?.route ?? resident.latestRoute;
         resident.lastKnownOnEvent = onEvent;
         resident.admittedRun = runHandle;
+        this.syncSubagentModelListener();
         handle.agent.model?.select(selection);
         this.syncResidentTools(resident, available);
       };
@@ -556,7 +721,11 @@ export class Harness {
           }
           if (!sessionKey) {
             this.clearResidentTools(resident);
-            await handle.dispose();
+            try { await handle.dispose(); }
+            finally {
+              this.synapseAgentIds.delete(handle.agent.id);
+              this.explicitSubagentRequests.delete(handle.agent.id);
+            }
           }
         }
       }
@@ -767,6 +936,8 @@ export class Harness {
     const setup = async (scope, agent, resumed = false) => {
       resident.scope = scope;
       resident.seeded ||= resumed;
+      this.synapseAgentIds.add(agent.id);
+      this.trackExplicitSubagentCalls(scope);
       // 使用预设的宿主按会话挂载；全局提供标准能力的宿主直接继承插件树。
       if (presets) {
         await presets.mount(scope, "standard");
@@ -865,6 +1036,7 @@ export class Harness {
         if (++resident.turnSteps > maxSteps && maxSteps !== -1) {
           throw new Error("已达到任务步骤上限");
         }
+        this.syncSubagentModelListener();
         return next();
       });
       scope.on("agent/error", (event) => {
@@ -913,25 +1085,31 @@ export class Harness {
       signal,
       setup: (scope, agent) => setup(scope, agent, true),
     });
-    if (stored) {
-      resident.handle = await resume();
-    } else {
-      try {
-        resident.handle = await agents.create({
-          sessionId: id,
-          meta: { cwd, ...(presets ? { agentPreset: "standard" } : {}) },
-          agentOptions: selection,
-          signal,
-          setup,
-        });
-      } catch (error) {
-        if (channel !== "chat" || !binding || resident.scope || error.name !== "SessionAlreadyExistsError" ||
-            (error.sessionId !== undefined && error.sessionId !== id)) {
-          throw error;
-        }
-        // JSONL 的 stat 遇到无效头部时也可能返回空值。用原 ID 恢复以区分并发创建和日志损坏。
+    try {
+      if (stored) {
         resident.handle = await resume();
+      } else {
+        try {
+          resident.handle = await agents.create({
+            sessionId: id,
+            meta: { cwd, ...(presets ? { agentPreset: "standard" } : {}) },
+            agentOptions: selection,
+            signal,
+            setup,
+          });
+        } catch (error) {
+          if (channel !== "chat" || !binding || resident.scope || error.name !== "SessionAlreadyExistsError" ||
+              (error.sessionId !== undefined && error.sessionId !== id)) {
+            throw error;
+          }
+          // JSONL 的 stat 遇到无效头部时也可能返回空值。用原 ID 恢复以区分并发创建和日志损坏。
+          resident.handle = await resume();
+        }
       }
+    } catch (error) {
+      this.synapseAgentIds.delete(id);
+      this.explicitSubagentRequests.delete(id);
+      throw error;
     }
     try {
       signal.throwIfAborted();
@@ -948,6 +1126,9 @@ export class Harness {
         await resident.handle.dispose();
       } catch (cleanup) {
         throw new AggregateError([error, cleanup], "会话绑定或工作区登记失败，且句柄清理失败");
+      } finally {
+        this.synapseAgentIds.delete(id);
+        this.explicitSubagentRequests.delete(id);
       }
       throw error;
     }
@@ -1064,6 +1245,11 @@ export class Harness {
       this.clearResidentTools(resident);
       await resident.handle?.dispose?.();
     }).finally(() => {
+      const id = resident.handle?.agent?.id;
+      if (id) {
+        this.synapseAgentIds.delete(id);
+        this.explicitSubagentRequests.delete(id);
+      }
       for (const resolve of resident.settledWaiters) { resolve(); }
       resident.settledWaiters.clear();
       if (this.residents.get(key) === resident) { this.residents.delete(key); }
@@ -1079,7 +1265,13 @@ export class Harness {
     this.shutdown.abort();
     await Promise.allSettled(this.tasks);
     try { await this.releaseResidents(); }
-    finally { this.ownership.close(); }
+    finally {
+      this.detachSubagentListeners();
+      this.synapseAgentIds.clear();
+      this.synapseSubagentIds.clear();
+      this.explicitSubagentRequests.clear();
+      this.ownership.close();
+    }
   }
 
   private async releaseResidents(prefix = "") {

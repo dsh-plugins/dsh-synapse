@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { createPatchAPI } from "../../lib/host/patch.js";
 
 // Native lifecycle contract fixture; durable history survives owner disposal.
-export function hostFixture(execute = async () => "done", { legacySubagents = false, workspaces = false } = {}) {
+export function hostFixture(
+  execute = async () => "done",
+  { legacySubagents = false, workspaces = false, globalSubagentDefault: initialSubagentDefault = undefined } = {},
+) {
   const created = [],
     resumed = [],
     disposed = [],
@@ -16,6 +19,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     failures = new Map(),
     activeChildren = new Map(),
     globalListeners = new Map();
+  let globalSubagentDefault = initialSubagentDefault;
   const globalContext = {
     on(name, listener) {
       const set = globalListeners.get(name) ?? new Set();
@@ -206,7 +210,12 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
                   const reason = await fn({ agent, name, arguments: args });
                   if (reason) { throw new Error(reason); }
                 }
-                return await tool.execute(args, { signal: controller.signal, agent });
+                const wrappers = [...(listenerSets.get("tools/execute") ?? [])];
+                const exec = { name, arguments: args, signal: controller.signal, agent };
+                const dispatch = (index) => index >= wrappers.length
+                  ? Promise.resolve(tool.execute(args, { signal: exec.signal, agent }))
+                  : Promise.resolve(wrappers[index](exec, () => dispatch(index + 1)));
+                return await dispatch(0);
               };
               const output = await execute({
                 options,
@@ -265,6 +274,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     };
     const agent = {
       id,
+      options: options.agentOptions ?? {},
       get status() { return runningLoop ? "running" : "idle"; },
       get running() { return Boolean(runningLoop); },
       session: {
@@ -279,7 +289,10 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
         },
       },
       ctx: scope,
-      model: { select: (s) => selected.push(s) },
+      model: {
+        select: (s) => selected.push(s),
+        current: () => selected.at(-1) ?? (options.agentOptions?.provider && options.agentOptions?.model ? { ...options.agentOptions } : undefined),
+      },
       inject: (message) => {
         injected.push(message);
         conversation.push(message);
@@ -311,6 +324,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
         controller.abort();
         await task;
         liveAgents.delete(id);
+        broadcast("agent/disposed", { agent });
       },
     };
     const record = {
@@ -330,21 +344,39 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     };
     records.set(id, record);
     liveAgents.set(id, agent);
-    broadcast("agent/created", { agent });
+    broadcast("agent/created", {
+      agent,
+      source: options.startSource ?? (options.resumeSessionId ? "resume" : "startup"),
+    });
     if (options.resumeSessionId) resumed.push(record);
     else created.push(record);
     return handle;
   }
   const agents = { create, resume: create, get: id => liveAgents.get(id), ctx: globalContext };
-  async function spawnChild({ childId, parent, prompt, signal }) {
+  async function spawnChild({ childId, parent, prompt, signal, agentOptions }) {
     signal.throwIfAborted();
     if (!parent?.id) {
       throw new Error("Cannot read properties of undefined (reading 'id')");
     }
+    const parentModel = records.get(parent.id)?.selected.at(-1);
+    const initialModel = agentOptions?.provider && agentOptions?.model
+      ? {
+          provider: agentOptions.provider,
+          model: agentOptions.model,
+          ...(agentOptions.reasoningEffort === undefined ? {} : { reasoningEffort: agentOptions.reasoningEffort }),
+        }
+      : parentModel;
     const handle = await create({
       sessionId: childId,
-      meta: { origin: "subagent", parentSession: parent.id, delegationDepth: 1 },
-      setup: (_scope, agent) => agent.model.select(records.get(parent.id).selected.at(-1)),
+      agentOptions: initialModel,
+      meta: {
+        origin: "subagent",
+        parentSession: parent.id,
+        delegationDepth: (parent.session?.header?.delegationDepth ?? 0) + 1,
+      },
+      setup: (_scope, agent) => {
+        if (initialModel) { agent.model.select(initialModel); }
+      },
     });
     handle.agent.followup({ role: "user", content: prompt });
     const result = handle.agent.whenIdle().then(() => ({
@@ -367,11 +399,16 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
       parent: spec.parent,
       prompt: spec.prompt,
       signal: spec.signal,
+      agentOptions: spec.agentOptions,
     });
   }
   const subagents = {
     ctx: globalContext,
-    getProvider: () => ({ prepareContinuable: async () => ({}) }),
+    getProvider: () => ({
+      continuable: !legacySubagents,
+      capabilities: { agentOptions: true },
+      prepareContinuable: async () => ({}),
+    }),
     ...(legacySubagents ? {
       async startContinuable(spec) {
         const activation = await spawnChild({
@@ -407,6 +444,9 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
           sessions: { flush: async () => true },
           subagents,
           workspaceRegistry,
+          subagentModelSelection: {
+            defaultRoute: () => (globalSubagentDefault ? { ...globalSubagentDefault } : undefined),
+          },
           agentPresets: {
             async mount(scope, id) {
               if (id !== "standard") { throw new Error("预设不存在"); }
@@ -420,21 +460,37 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
                 execute: async (args, exec) => {
                   const parentAgent = exec?.agent;
                   const parentPreset = parentAgent?.session?.events.filter(e => e.type === "permission/preset").at(-1)?.data?.preset ?? "auto";
+                  const parentModel = parentAgent ? records.get(parentAgent.id)?.selected?.at(-1) : undefined;
+                  const initialModel = args?.savedModel
+                    ? { ...args.savedModel }
+                    : args?.provider && args?.model
+                      ? {
+                          provider: args.provider,
+                          model: args.model,
+                          ...(args.reasoning_effort ? { reasoningEffort: args.reasoning_effort } : {}),
+                        }
+                      : globalSubagentDefault
+                        ? { ...globalSubagentDefault }
+                        : parentModel;
                   const childId = `subagent-${randomUUID()}`;
                   const childHandle = await create({
                     sessionId: childId,
-                    meta: { origin: "subagent", parentSession: parentAgent?.id, delegationDepth: 1 },
+                    startSource: args?.source,
+                    agentOptions: initialModel,
+                    meta: {
+                      origin: "subagent",
+                      parentSession: parentAgent?.id,
+                      delegationDepth: (parentAgent?.session?.header?.delegationDepth ?? 0) + 1,
+                    },
                     setup: async (childScope, childAgent) => {
                       await loader.services.get("agentPresets").mount(childScope, "standard");
                       permissions.set(childAgent.session, parentPreset);
-                      if (parentAgent) {
-                        const parentRecord = records.get(parentAgent.id);
-                        if (parentRecord?.selected?.length) { childAgent.model.select(parentRecord.selected.at(-1)); }
-                      }
+                      if (initialModel) { childAgent.model.select(initialModel); }
                     },
                   });
                   childHandle.agent.followup({ role: "user", content: args?.prompt ?? "子代理任务", source: { kind: "subagent-task" } });
                   await childHandle.agent.whenIdle();
+                  const childModel = records.get(childId).selected.at(-1);
                   const childResult = records.get(childId).conversation.at(-1)?.content ?? "";
                   await childHandle.dispose();
                   if (parentAgent && args?.settle !== false) {
@@ -445,7 +501,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
                     if (parentAgent.running) { parentAgent.steer(wakeup); }
                     else { parentAgent.followup(wakeup); }
                   }
-                  return { childId, output: childResult };
+                  return { childId, output: childResult, model: childModel };
                 },
               });
               return { id };
@@ -491,6 +547,7 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     created,
     resumed,
     disposed,
+    records,
     attachments,
     stored,
     permissions,
@@ -498,6 +555,9 @@ export function hostFixture(execute = async () => "done", { legacySubagents = fa
     listenerCount: (name) => globalListeners.get(name)?.size ?? 0,
     select: (value) => {
       selection = value;
+    },
+    selectSubagentDefault: (value) => {
+      globalSubagentDefault = value;
     },
   };
 }

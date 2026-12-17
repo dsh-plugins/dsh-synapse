@@ -168,6 +168,8 @@ export interface SynapseConfig {
   enabled: boolean;
   chatModel: ConfigModelValue | null;
   reviewModel: ConfigModelValue | null;
+  subagentModel: ConfigModelValue | null;
+  learningModel: ConfigModelValue | null;
   connection: ConnectionConfig;
   limits: LimitsConfig;
   github: GithubReviewConfig;

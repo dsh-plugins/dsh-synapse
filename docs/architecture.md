@@ -21,7 +21,7 @@ Synapse 将当前 `<profile>/skills/` 接入 DSH 的文件系统技能提供方�
 
 | 字段 | 内容 |
 | --- | --- |
-| `enabled`、`chatModel`、`reviewModel` | 机器人总开关与两个通道的模型 |
+| `enabled`、`chatModel`、`reviewModel`、`subagentModel`、`learningModel` | 机器人总开关、对话/审查通道模型、子代理默认模型与记忆/Skill 总结模型 |
 | `connection` | OneBot HTTP / WebSocket 地址、两个访问令牌、Chrome 路径、User-Agent、令牌参数前缀与日志级别 |
 | `limits` | 新会话权限预设、单轮超时与单轮步骤上限 |
 | `github` | Webhook 开关、无密钥卡片开关、Secret、Token、仓库功能开关、评论发布与差异长度上限 |

@@ -23,6 +23,7 @@ export class Agent {
   private activeControllers = new Map<string, Set<AbortController>>();
   private settledWaiters = new Map<string, Set<() => void>>();
   private resets = new Map<string, Promise<void>>();
+  private learningChildIds = new Set<string>();
   harness: Harness;
   config: ConfigSource;
   paths: PluginPaths;
@@ -59,7 +60,7 @@ export class Agent {
   }) {
     const resolved = host ?? loader;
     Object.assign(this, { loader: resolved, config, paths, memory, skills, mcp, sendVoice, sendMessage, checkGroupSend });
-    this.harness = new Harness(resolved!, config, paths, mcp);
+    this.harness = new Harness(resolved!, config, paths, mcp, this.learningChildIds);
   }
   async context(input: unknown, channel: Channel, signal?: AbortSignal) {
     signal?.throwIfAborted();
@@ -156,7 +157,7 @@ export class Agent {
       const tools = [
         ...(context.tools ?? []),
         ...learningTools(this.config, this.memory, this.skills, channel).filter(tool => !tool.name.endsWith("_save")),
-        ...learningDelegations(this.loader, this.config, this.memory, this.skills, channel),
+        ...learningDelegations(this.loader, this.config, this.memory, this.skills, channel, this.learningChildIds),
         ...(channel === "chat" ? chatTools(this.config, this.paths, context.route, this.checkGroupSend) : []),
         ...(channel === "chat" ? messagingTools(getRoute, this.sendMessage, receipt => {
           externalSent = true;

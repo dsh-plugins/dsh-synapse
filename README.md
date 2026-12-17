@@ -21,8 +21,8 @@ English | [简体中文](README.zh_CN.md)
 Requires DSH `0.1.5+`, Node.js `24.9+`, and `npm`. To connect QQ, run a OneBot 11 client with HTTP and forward WebSocket support (such as NapCat or Snowluma). Rendering image cards requires a local Chrome or Chromium installation.
 
 1. Open the DSH Plugin Marketplace and install `@dsh-plugin/dsh-loader@next` and `@dsh-plugin/dsh-synapse@next`.
-2. Open the plugin settings page. The top level shows only **Enable Bot**, **Chat Model**, and **Review Model**; everything else sits in collapsible sections, and every field has a short explanation underneath.
-3. Choose the chat and review models (or leave them blank to use DSH's default model), then connect your channels below.
+2. Open the plugin settings page, where you can configure **Chat Model**, **Review Model**, **Subagent Default Model**, and **Memory & Skill Summary Model** under **Session & Permissions**; everything else sits in collapsible sections with explanations underneath.
+3. Choose the chat and review models (leave blank for DSH default), and optionally set dedicated models for delegated subagents (`subagentModel`) and memory/Skill summaries (`learningModel`), then connect your channels below.
 
 When upgrading from an earlier version, the plugin moves your existing settings into the new sections on first start and backs up the original file to `<profile>/data/dsh-synapse/config-before-restructure.json`.
 

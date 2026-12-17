@@ -67,7 +67,7 @@ function Session({ ctx }: { ctx: SettingsContext }) {
       </RadioGroup>
     </Field>}
     <GroupFields ctx={ctx} path={["limits"]} filter={f => f.key !== "sessionPermission"}/>
-    <GroupFields ctx={ctx} path={[]} filter={f => ["chatModel", "reviewModel"].includes(f.key)}/>
+    <GroupFields ctx={ctx} path={[]} filter={f => ["chatModel", "reviewModel", "subagentModel", "learningModel"].includes(f.key)}/>
     <section><h3>提示词文件</h3><p>每次请求先读取当前 profile 的同名文件，接着查找 DSH Home，两个位置都没有时使用插件内置规则。QQ 与 Discord 共用聊天人设。</p></section>
     <InstructionFile ctx={ctx} channel="chat"/>
     <InstructionFile ctx={ctx} channel="review"/>

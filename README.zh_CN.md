@@ -21,8 +21,8 @@
 需要 DSH `0.1.5+`、Node.js `24.9+` 和 `npm`。接入 QQ 需运行支持 OneBot 11 HTTP 与正向 WebSocket 的客户端（如 NapCat 或 Snowluma）；渲染图片卡片需在本机安装 Chrome 或 Chromium。
 
 1. 打开 DSH 插件市场，搜索并安装 `@dsh-plugin/dsh-loader@next` 和 `@dsh-plugin/dsh-synapse@next`。
-2. 打开插件设置页。首屏只有 **启用机器人**、**聊天模型** 和 **审查模型**，其余设置按用途收在可展开的分组里，每项下方都有说明。
-3. 选择聊天模型与审查模型（留空则使用 DSH 默认模型），再按下方步骤接入对应通道。
+2. 打开插件设置页，在 **会话与权限** 中配置 **聊天模型**、**审查模型**、**子代理默认模型** 与 **记忆与 Skill 总结模型**，其余设置按用途收在可展开的分组里，每项下方都有说明。
+3. 按需选择聊天与审查模型（留空则使用 DSH 默认模型），并可单独指定 **子代理默认模型**（`subagentModel`）与 **记忆与 Skill 总结模型**（`learningModel`），再按下方步骤接入对应通道。
 
 从旧版本升级时，插件会在首次启动时把原有设置搬到新的分组里，原配置备份为 `<profile>/data/dsh-synapse/config-before-restructure.json`。
 

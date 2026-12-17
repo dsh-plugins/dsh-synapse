@@ -47,7 +47,7 @@ const settingsFields: ConfigField[] = [
       type: "model",
       key: "chatModel",
       label: "聊天模型",
-      description: "QQ、Discord 对话和总结任务使用的模型，留空时使用 DSH 默认模型。",
+      description: "QQ、Discord 对话使用的模型，留空时使用 DSH 默认模型。",
       default: null,
     },
     {
@@ -55,6 +55,20 @@ const settingsFields: ConfigField[] = [
       key: "reviewModel",
       label: "审查模型",
       description: "GitHub PR 审查和 Issue 分诊使用的模型，留空时使用 DSH 默认模型。",
+      default: null,
+    },
+    {
+      type: "model",
+      key: "subagentModel",
+      label: "子代理默认模型",
+      description: "Synapse 会话派发子代理时默认使用的模型，留空时沿用 DSH 子代理设置或继承父会话模型。",
+      default: null,
+    },
+    {
+      type: "model",
+      key: "learningModel",
+      label: "记忆与 Skill 总结模型",
+      description: "记忆与 Skill 总结子代理使用的模型，留空时继承当前通道主会话模型。",
       default: null,
     },
     object("connection", "QQ 连接（OneBot）", [

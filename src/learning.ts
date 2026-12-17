@@ -4,10 +4,18 @@ import type { AvailableTool, Channel, ConfigSource } from "./types.js";
 import type { Memory } from "./memory.js";
 import type { SkillStore } from "./files.js";
 import { abortable } from "./abort.js";
+import { applyModelSelection, normalizeModelSelection } from "./harness.js";
 import { learningTools, nativeTool, textArgument } from "./native-tools.js";
 
 /** 主模型按需调用子代理总结，子代理可阅读宿主 SKILL，并使用当前通道的总结工具。 */
-export function learningDelegations(loader: SynapseHost, config: ConfigSource, memory: Memory, skills: SkillStore, channel: Channel): AvailableTool[] {
+export function learningDelegations(
+  loader: SynapseHost,
+  config: ConfigSource,
+  memory: Memory,
+  skills: SkillStore,
+  channel: Channel,
+  learningChildIds?: Set<string>,
+): AvailableTool[] {
   return (["memory", "skill"] as const).filter(kind => enabled(kind)).map(kind => nativeTool(
     `synapse_${kind}_summarize`,
     kind === "memory"
@@ -21,11 +29,14 @@ export function learningDelegations(loader: SynapseHost, config: ConfigSource, m
       }
       const evidence = textArgument(args, "evidence", 16000);
       const subagents = loader.services.get("subagents"), agents = loader.services.get("agents");
-      if (!parent?.ctx || !agents?.ctx?.on || !subagents?.getProvider?.("spawn")?.prepareContinuable ||
+      const spawnProvider = subagents?.getProvider?.("spawn");
+      if (!parent?.ctx || !agents?.ctx?.on || !(spawnProvider?.continuable === true || spawnProvider?.prepareContinuable) ||
         !(subagents.startActivation || (subagents.startContinuable && subagents.drainContinuableChildren && subagents.ctx?.on))) {
         throw new Error("DSH 原生 sub-agent 服务或 spawn 提供方不可用，请启用后再执行总结");
       }
       const childId = randomUUID(), releases: (() => void)[] = [];
+      const learningSelection = normalizeModelSelection(config().learningModel);
+      learningChildIds?.add(childId);
       let configured = false, setupError: unknown, activation;
       const off = agents.ctx.on("agent/created", ({ agent }) => {
         if (agent.id !== childId) {
@@ -52,6 +63,9 @@ export function learningDelegations(loader: SynapseHost, config: ConfigSource, m
         try {
           if (agent.session.header.parentSession !== parent.id) {
             throw new Error("总结子代理未绑定当前会话");
+          }
+          if (learningSelection) {
+            applyModelSelection(agent, learningSelection, release => releases.push(release));
           }
           const tools = agent.ctx.get("tools"), prompt = agent.ctx.get("systemPrompt");
           const canReadSkill = Boolean(tools.get("skill", agent));
@@ -94,6 +108,15 @@ export function learningDelegations(loader: SynapseHost, config: ConfigSource, m
             maxDepth: 1,
             signal,
             delivery: "caller",
+            ...(learningSelection && spawnProvider?.capabilities?.agentOptions === true
+              ? {
+                  agentOptions: {
+                    provider: learningSelection.provider,
+                    model: learningSelection.model,
+                    reasoningEffort: learningSelection.reasoningEffort,
+                  },
+                }
+              : {}),
           });
         } else {
           await subagents.startContinuable({
@@ -123,6 +146,7 @@ export function learningDelegations(loader: SynapseHost, config: ConfigSource, m
             await subagents.drainContinuableChildren(parent, [childId]);
           }
         } finally {
+          learningChildIds?.delete(childId);
           for (const release of releases.reverse()) {
             release();
           }
