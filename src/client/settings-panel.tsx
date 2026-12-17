@@ -76,7 +76,7 @@ function Settings({ view, client }: ConfigPanelProps) {
     if (!window.confirm("撤销本页未保存的修改？")) return;
     draft.discard(); setError(""); setNotice("已载入最新配置。");
   }
-  const actions = <>
+  const actions = (draft.dirty || error || draft.conflict || notice) ? <div className="syn-actions-bar">
     {draft.dirty && <SettingsRow className="syn-ui-actions" label="有未保存的更改">
       <div className="syn-ui-buttons">
         <Button variant="text" size="sm" disabled={draft.saving} onClick={discard}>撤销更改</Button>
@@ -84,8 +84,8 @@ function Settings({ view, client }: ConfigPanelProps) {
       </div>
     </SettingsRow>}
     {(error || draft.conflict) && <div className="syn-notice" role="alert">{draft.conflict || error}</div>}
-    <div className="syn-notice" role="status" aria-live="polite">{notice}</div>
-  </>;
+    {notice && <div className="syn-notice" role="status" aria-live="polite">{notice}</div>}
+  </div> : null;
   return <section className="syn-config" ref={panel} aria-label="Synapse 插件设置"
     onKeyDown={event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -111,12 +111,12 @@ function Settings({ view, client }: ConfigPanelProps) {
               leading={<span className={"syn-symbol syn-" + glyph}><SectionIcon name={glyph}/></span>}
               title={<span className="syn-ui-line"><span className="syn-label"><strong>{label}</strong><small>{description}</small></span>
                 {summaries[id] && <span className="syn-summary">{summaries[id]}</span>}</span>}>
-              {active === id && <div className="syn-body"><div className="syn-fields"><Component {...ctx} section={id}/></div>{actions}</div>}
+              {active === id && <div className="syn-body"><div className="syn-fields"><Component {...ctx} section={id}/></div></div>}
             </DisclosureRow>
           </div>;
         })}
       </div></section>)}
-    {(!active || term) && actions}
+    {actions}
   </section>;
 }
 

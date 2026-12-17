@@ -16,7 +16,9 @@ export function McpPanel({ view, client, onSaved }: ConfigPanelProps & { onSaved
   const [query, setQuery] = React.useState("");
   const [snapshot, setSnapshot] = React.useState(view);
   const [editor, setEditor] = React.useState<EditorState>();
-  React.useEffect(() => { setSnapshot(current => view.revision > current.revision ? view : current); }, [view]);
+  React.useEffect(() => {
+    setSnapshot(current => view !== current && view.revision >= current.revision ? view : current);
+  }, [view]);
   const rows = snapshot.value.mcpServers as unknown as McpSpec[];
   const refresh = async () => {
     const latest = await request.run(() => client.read(view.template.id));

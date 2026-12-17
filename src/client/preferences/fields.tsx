@@ -83,11 +83,12 @@ function SettingField({ ctx, field, path }: { ctx: SettingsContext; field: Confi
       control = <Textarea {...shared} autoSize={{ minRows: 3, maxRows: 10 }} value={String(value ?? "")} onChange={change}/>;
       break;
     case "password": {
-      const masked = value !== null && typeof value === "object";
+      const isSecretRef = value !== null && typeof value === "object";
+      const hasSecret = isSecretRef && Boolean((value as { set?: boolean }).set);
       control = <div className="syn-pref-password">
-        <Input {...shared} type="password" autoComplete="new-password" placeholder={masked ? "已设置，输入以替换" : undefined}
-          value={masked ? "" : String(value ?? "")} onChange={change}/>
-        {masked && <Button size="sm" variant="text" disabled={disabled} aria-label={`清除${field.label}`} onClick={() => change("")}>清除</Button>}
+        <Input {...shared} type="password" autoComplete="new-password" placeholder={hasSecret ? "已设置，输入以替换" : undefined}
+          value={isSecretRef ? "" : String(value ?? "")} onChange={change}/>
+        {hasSecret && <Button size="sm" variant="text" disabled={disabled} aria-label={`清除${field.label}`} onClick={() => change("")}>清除</Button>}
       </div>;
       break;
     }

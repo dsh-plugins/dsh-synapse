@@ -7,10 +7,11 @@ export function TextField({ label, value, change, secret, mono, description, rea
   description?: string; readOnly?: boolean; placeholder?: string;
 }) {
   const id = React.useId(), [shown, show] = React.useState(false);
-  const masked = secret && value !== null && typeof value === "object";
+  const isSecretRef = secret && value !== null && typeof value === "object";
+  const hasSecret = isSecretRef && Boolean((value as unknown as { set?: boolean }).set);
   return <Field htmlFor={id} label={label} description={description}><Input id={id} mono={mono} readOnly={readOnly}
-    autoComplete="off" spellCheck={false} type={secret && !shown ? "password" : "text"} value={masked ? "" : value ?? ""} placeholder={masked ? "已设置，输入以替换" : placeholder}
-    onChange={change} suffix={masked ? <Button size="sm" variant="text" aria-label={"清除" + label} onClick={() => change?.("")}>清除</Button> : secret ? <Button size="sm" variant="text" aria-label={(shown ? "隐藏" : "显示") + label}
+    autoComplete="off" spellCheck={false} type={secret && !shown ? "password" : "text"} value={isSecretRef ? "" : value ?? ""} placeholder={hasSecret ? "已设置，输入以替换" : placeholder}
+    onChange={change} suffix={hasSecret ? <Button size="sm" variant="text" aria-label={"清除" + label} onClick={() => change?.("")}>清除</Button> : secret ? <Button size="sm" variant="text" aria-label={(shown ? "隐藏" : "显示") + label}
       aria-pressed={shown} onClick={() => show(!shown)}>{shown ? "隐藏" : "显示"}</Button> : undefined} /></Field>;
 }
 

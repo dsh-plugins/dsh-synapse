@@ -482,3 +482,68 @@ test("service shutdown releases the gateway while a config command waits for its
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("Cordis 4 strict-inject activates Synapse without host service and serves memory.page", { timeout: 10000 }, async () => {
+  const { Context } = await import("@deepseek-ai/cordis");
+  const synapsePlugin = await import("../lib/host/index.js");
+  const home = await mkdtemp(path.join(os.tmpdir(), "synapse-cordis4-"));
+  const profile = path.join(home, "profiles", "test");
+  await mkdir(profile, { recursive: true });
+  const routes = new Map();
+  const root = new Context();
+  root.baseUrl = pathToFileURL(profile + path.sep).href;
+  const ownerPeer = { principal: { kind: "owner" } };
+  root.provide("connection", { admit: () => ({ peer: ownerPeer }) });
+  root.provide("webServer", {
+    register(route) {
+      routes.set(route.path, route.handler);
+      return () => routes.delete(route.path);
+    },
+  });
+  let fiber;
+  try {
+    fiber = root.plugin(synapsePlugin);
+    await fiber;
+    const status = await new Promise((resolve) =>
+      routes.get("/api/dsh-synapse/")(
+        { url: "/api/dsh-synapse/status", headers: {} },
+        { writeHead() {}, end: (s) => resolve(JSON.parse(s)) },
+        ownerPeer,
+      ),
+    );
+    assert.equal(status.running, true);
+    assert.equal(status.lastError, "");
+
+    const payload = JSON.stringify({ input: { scope: "all", query: "", page: 1, pageSize: 10 } });
+    const req = {
+      method: "POST",
+      url: "/api/dsh-config/dsh-synapse/dsh-synapse/operations/memory.page",
+      headers: { "content-type": "application/json", host: "127.0.0.1" },
+      async *[Symbol.asyncIterator]() {
+        yield Buffer.from(payload);
+      },
+      on() {},
+      removeListener() {},
+    };
+    const memoryPage = await new Promise((resolve) => {
+      const res = {
+        statusCode: 200,
+        headers: {},
+        destroyed: false,
+        writableEnded: false,
+        setHeader(k, v) { this.headers[k] = v; },
+        writeHead(code) { this.statusCode = code; },
+        on() {},
+        removeListener() {},
+        end(s) { this.writableEnded = true; resolve(JSON.parse(s)); },
+      };
+      void routes.get("/api/dsh-config/dsh-synapse")(req, res, ownerPeer);
+    });
+    assert.equal(memoryPage.ok, true);
+    assert.deepEqual(memoryPage.value.value, { items: [], total: 0, page: 1, pageSize: 10 });
+  } finally {
+    await fiber?.dispose();
+    assert.equal(path.dirname(home), path.resolve(os.tmpdir()));
+    await rm(home, { recursive: true, force: true });
+  }
+});

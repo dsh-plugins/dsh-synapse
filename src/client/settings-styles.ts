@@ -236,6 +236,25 @@ export const settingsCss = String.raw`
 .syn-config .syn-ui-search {
   width: min(100%, 330px);
 }
+.syn-config .syn-actions-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 -4px 16px color-mix(in srgb, #000 10%, transparent);
+}
+.syn-config .syn-actions-bar .syn-ui-actions {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+.syn-config .syn-actions-bar .syn-notice:first-child {
+  margin-top: 0;
+}
 .syn-config .syn-ui-actions {
   margin-top: 12px;
   border-top: 1px solid var(--line);
@@ -263,16 +282,16 @@ export const settingsCss = String.raw`
   }
 }
 
-/* The actual loader draws a draggable thumb instead of a native scrollbar. */
-:is(.syn-dialog,.synapse-editor) .dshl-scrollbar-thumb {
+/* dsh-config-api draws a draggable thumb instead of a native scrollbar. */
+:is(.syn-dialog,.synapse-editor) :is(.dshc-scrollbar-thumb,.dshl-scrollbar-thumb) {
   opacity: 0;
 }
-:is(.syn-dialog,.synapse-editor) .dshl-scrollbar-thumb:focus-visible,
-:is(.syn-dialog,.synapse-editor) .dshl-scrollbar-thumb:active {
+:is(.syn-dialog,.synapse-editor) :is(.dshc-scrollbar-thumb,.dshl-scrollbar-thumb):focus-visible,
+:is(.syn-dialog,.synapse-editor) :is(.dshc-scrollbar-thumb,.dshl-scrollbar-thumb):active {
   opacity: 1;
 }
 @media (hover: hover) {
-  :is(.syn-dialog,.synapse-editor) .dshl-scrollbar:hover > .dshl-scrollbar-thumb {
+  :is(.syn-dialog,.synapse-editor) :is(.dshc-scrollbar,.dshl-scrollbar):hover > :is(.dshc-scrollbar-thumb,.dshl-scrollbar-thumb) {
     opacity: 1;
   }
 }
@@ -290,9 +309,9 @@ export const settingsCss = String.raw`
   }
 }
 
-/* The loader owns this card. Its default form has no visible fields. */
-.dshl-config-form:has(> [data-config-panel="synapse-settings"]) > form,
+/* Custom Synapse panel owns this card; its default form has no visible fields. */
+:is(.dshc-config-form,.dshl-config-form):has(> [data-config-panel="synapse-settings"]) > form,
 [data-config-panel="synapse-settings"] > h3 { display: none; }
-.dshl-config-form > [data-config-panel="synapse-settings"] { padding: 0; margin: 0; border: 0; }
+:is(.dshc-config-form,.dshl-config-form) > [data-config-panel="synapse-settings"] { padding: 0; margin: 0; border: 0; }
 .syn-config .syn-notice[role="alert"] { color: var(--dsw-alias-status-error, #b64545); }
 `;

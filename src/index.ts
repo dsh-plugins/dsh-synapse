@@ -54,8 +54,11 @@ export async function createService(
       (completed, total) => ctx.logger?.info?.(`[synapse] 记忆向量重建：${completed}/${total}`),
     ),
     mcp = new McpManager(config);
+  const explicitHost = Object.prototype.hasOwnProperty.call(ctx, "host")
+    ? (ctx as { host?: ReturnType<typeof createHostAPI> }).host
+    : undefined;
   const agent = new Agent({
-      host: ctx.host ?? createHostAPI(ctx),
+      host: explicitHost ?? createHostAPI(ctx),
       config,
       paths,
       memory,
